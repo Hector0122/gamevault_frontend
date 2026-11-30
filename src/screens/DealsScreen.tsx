@@ -100,8 +100,10 @@ export default function DealsScreen() {
   function renderWishlistDeal({ item }: { item: WishlistDeal }) {
     return (
       <TouchableOpacity
-        activeOpacity={0.6}
-        onPress={() => Linking.openURL(item.url)}
+        activeOpacity={item.url ? 0.6 : 1}
+        // Juegos de la wishlist sin precio en ITAD llegan con url null.
+        disabled={!item.url}
+        onPress={() => item.url && Linking.openURL(item.url)}
         style={styles.card}
       >
         <View style={styles.cardRow}>

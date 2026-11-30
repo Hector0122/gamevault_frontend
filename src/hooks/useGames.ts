@@ -3,15 +3,18 @@ import { createMMKV } from 'react-native-mmkv';
 import * as api from '../services/api';
 import { NetworkError } from '../services/api';
 import {
+  applyMutation,
   enqueueMutation,
   flushMutationQueue,
   getPendingMutationCount,
+  type QueuedMutation,
 } from '../services/mutationQueue';
 import type {
   DashboardStats,
   DealRecommendation,
   GameStatus,
   IGDBGameResult,
+  Priority,
   UserGame,
   WishlistDeal,
 } from '../types';
@@ -52,12 +55,12 @@ export function useSearch() {
   // último "gana" sin importar a qué query corresponde.
   const searchTokenRef = useRef(0);
 
-  async function fetchOwnedIds() {
+  const fetchOwnedIds = useCallback(async () => {
     try {
       const res = await api.getUserGameIds();
       setOwnedIds(res.ids);
     } catch {}
-  }
+  }, []);
 
   async function search(query: string) {
     if (!query.trim()) return;
@@ -108,19 +111,19 @@ export function useSearch() {
 }
 
 export function useLibrary() {
-  const [games, setGames] = useState<UserGame[]>(
-    () => loadCachedLibrary() ?? [],
-  );
+  // Se parsea una sola vez al montar (antes se parseaba toda la biblioteca en
+  // caché en cada render, es decir, en cada tecla del buscador).
+  const [initialCache] = useState(loadCachedLibrary);
+  const [games, setGames] = useState<UserGame[]>(initialCache ?? []);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
-  const initialCache = loadCachedLibrary();
-  const [libraryTotalCount, setLibraryTotalCount] = useState(() =>
+  const [libraryTotalCount, setLibraryTotalCount] = useState(
     initialCache ? initialCache.length : 0,
   );
   const [libraryTotalCountInitialized, setLibraryTotalCountInitialized] =
-    useState(() => !!initialCache);
+    useState(!!initialCache);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState<string | null>(null);
@@ -147,7 +150,10 @@ export function useLibrary() {
   }, []);
 
   const nextPageRef = useRef(1);
-  const fetchingRef = useRef(false);
+  // Cada carga lleva un id; solo la más reciente puede escribir el estado.
+  // Antes un candado descartaba la carga NUEVA si había otra en curso, y al
+  // tocar dos filtros rápido la lista quedaba con los juegos del primero.
+  const requestIdRef = useRef(0);
   const PAGE_LIMIT = 50;
 
   const buildParams = useCallback(
@@ -165,12 +171,11 @@ export function useLibrary() {
 
   const fetchLibrary = useCallback(
     async (reset = true) => {
-      if (fetchingRef.current) return;
-      fetchingRef.current = true;
+      const requestId = ++requestIdRef.current;
+      const isCurrent = () => requestId === requestIdRef.current;
       const p = reset ? 1 : nextPageRef.current;
       if (reset) {
         setLoading(true);
-        setGames([]);
         nextPageRef.current = 1;
         fetchFacets();
         // Si recuperamos señal, manda primero los cambios pendientes para
@@ -184,6 +189,7 @@ export function useLibrary() {
       }
       try {
         const data = await api.getLibrary(buildParams(p));
+        if (!isCurrent()) return;
         if (reset) {
           setGames(data.games);
           saveCachedLibrary(data.games);
@@ -198,6 +204,7 @@ export function useLibrary() {
           setLibraryTotalCountInitialized(true);
         }
       } catch {
+        if (!isCurrent()) return;
         if (reset) {
           const cached = loadCachedLibrary();
           if (cached) {
@@ -209,9 +216,10 @@ export function useLibrary() {
         }
         setIsOffline(true);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
-        fetchingRef.current = false;
+        if (isCurrent()) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [buildParams, searchQuery, statusFilter, platformFilter, genreFilter, fetchFacets],
@@ -222,97 +230,60 @@ export function useLibrary() {
     fetchLibrary(false);
   }, [loadingMore, loading, games.length, total, fetchLibrary]);
 
-  async function addToCollection(externalId: number, status = 'OWNED') {
+  async function addToCollection(
+    externalId: number,
+    status: GameStatus = 'OWNED',
+  ) {
     // Requiere haber buscado el juego en IGDB primero, lo que ya requiere
     // conexión — no tiene sentido encolar esto para offline.
     const game = await api.addGame(externalId);
     await api.updateStatus(game.id, status);
   }
 
-  function markPendingSync() {
-    setPendingMutationCount(getPendingMutationCount());
-  }
-
-  async function changeStatus(gameId: string, status: string) {
+  // Aplica un cambio en el servidor. Sin red, lo encola, lo refleja en la
+  // lista local y avisa que quedó pendiente; cualquier otro error se propaga.
+  async function mutate(
+    mutation: QueuedMutation,
+    patch: Partial<UserGame>,
+    after: 'refetch' | 'patch' | 'none',
+  ) {
+    const patchLocal = () =>
+      setGames(prev =>
+        prev.map(g => (g.gameId === mutation.gameId ? { ...g, ...patch } : g)),
+      );
     try {
-      await api.updateStatus(gameId, status);
-      await fetchLibrary(true);
+      await applyMutation(mutation);
     } catch (err) {
-      if (err instanceof NetworkError) {
-        enqueueMutation({ type: 'status', gameId, status });
-        setGames(prev =>
-          prev.map(g =>
-            g.gameId === gameId ? { ...g, status: status as GameStatus } : g,
-          ),
-        );
-        markPendingSync();
-        return;
-      }
-      throw err;
+      if (!(err instanceof NetworkError)) throw err;
+      enqueueMutation(mutation);
+      patchLocal();
+      setPendingMutationCount(getPendingMutationCount());
+      return;
     }
+    if (after === 'refetch') await fetchLibrary(true);
+    else if (after === 'patch') patchLocal();
   }
 
-  async function updateStatus(gameId: string, status: string) {
-    try {
-      await api.updateStatus(gameId, status);
-    } catch (err) {
-      if (err instanceof NetworkError) {
-        enqueueMutation({ type: 'status', gameId, status });
-        setGames(prev =>
-          prev.map(g =>
-            g.gameId === gameId ? { ...g, status: status as GameStatus } : g,
-          ),
-        );
-        markPendingSync();
-        return;
-      }
-      throw err;
-    }
-  }
+  // Biblioteca: cambia y recarga (el orden "reciente" cambia).
+  const changeStatus = (gameId: string, status: GameStatus) =>
+    mutate({ type: 'status', gameId, status }, { status }, 'refetch');
 
-  async function updateHours(gameId: string, hoursPlayed: number) {
-    try {
-      await api.updateHours(gameId, hoursPlayed);
-      await fetchLibrary(true);
-    } catch (err) {
-      if (err instanceof NetworkError) {
-        enqueueMutation({ type: 'hours', gameId, hoursPlayed });
-        setGames(prev =>
-          prev.map(g => (g.gameId === gameId ? { ...g, hoursPlayed } : g)),
-        );
-        markPendingSync();
-        return;
-      }
-      throw err;
-    }
-  }
+  // Detalle: el que llama guarda varios campos seguidos y luego navega atrás.
+  const updateStatus = (gameId: string, status: GameStatus) =>
+    mutate({ type: 'status', gameId, status }, { status }, 'none');
 
-  async function updateNotes(
+  const updateHours = (gameId: string, hoursPlayed: number) =>
+    mutate({ type: 'hours', gameId, hoursPlayed }, { hoursPlayed }, 'refetch');
+
+  const updateNotes = (
     gameId: string,
     data: { rating?: number | null; notes?: string | null },
     silent = false,
-  ) {
-    try {
-      await api.updateNotes(gameId, data);
-      if (silent) {
-        setGames(prev =>
-          prev.map(g => (g.gameId === gameId ? { ...g, ...data } : g)),
-        );
-      } else {
-        await fetchLibrary(true);
-      }
-    } catch (err) {
-      if (err instanceof NetworkError) {
-        enqueueMutation({ type: 'notes', gameId, data });
-        setGames(prev =>
-          prev.map(g => (g.gameId === gameId ? { ...g, ...data } : g)),
-        );
-        markPendingSync();
-        return;
-      }
-      throw err;
-    }
-  }
+  ) =>
+    mutate({ type: 'notes', gameId, data }, data, silent ? 'patch' : 'refetch');
+
+  const updatePriority = (gameId: string, priority: Priority | null) =>
+    mutate({ type: 'priority', gameId, priority }, { priority }, 'patch');
 
   async function removeGame(gameId: string) {
     // Borrar es destructivo: si lo encoláramos y lo quitáramos de la lista
@@ -320,29 +291,6 @@ export function useLibrary() {
     // nunca se sincronizó. Mejor fallar de forma visible aquí.
     await api.removeGame(gameId);
     await fetchLibrary(true);
-  }
-
-  async function updatePriority(gameId: string, priority: string | null) {
-    try {
-      await api.updatePriority(gameId, priority);
-      setGames(prev =>
-        prev.map(g =>
-          g.gameId === gameId ? { ...g, priority: priority as any } : g,
-        ),
-      );
-    } catch (err) {
-      if (err instanceof NetworkError) {
-        enqueueMutation({ type: 'priority', gameId, priority });
-        setGames(prev =>
-          prev.map(g =>
-            g.gameId === gameId ? { ...g, priority: priority as any } : g,
-          ),
-        );
-        markPendingSync();
-        return;
-      }
-      throw err;
-    }
   }
 
   return {

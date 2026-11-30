@@ -4,7 +4,7 @@ export interface Game {
   title: string;
   description: string;
   coverUrl: string;
-  releaseDate: string;
+  releaseDate: string | null;
   platforms: string[];
   genres: string[];
   timeToBeatHastly: number | null;
@@ -77,7 +77,7 @@ export interface WishlistDeal {
   genres: string[];
   currentPrice: number | null;
   regularPrice: number | null;
-  discount: number;
-  store: string;
-  url: string;
+  discount: number | null;
+  store: string | null;
+  url: string | null;
 }
