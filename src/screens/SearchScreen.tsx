@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, FlatList, useWindowDimensions, StyleSheet } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -31,7 +31,7 @@ function toGame(igdb: IGDBGameResult): Game {
     coverUrl: cover,
     releaseDate: igdb.first_release_date
       ? new Date(igdb.first_release_date * 1000).toISOString()
-      : '',
+      : null,
     platforms: igdb.platforms?.map((p) => p.name) ?? [],
     genres: igdb.genres?.map((g) => g.name) ?? [],
     timeToBeatHastly: ttb?.hastily ? Math.round(ttb.hastily / 60) : null,
@@ -99,7 +99,14 @@ const styles = StyleSheet.create({
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
-  const { results, loading, loadingMore, error, search, loadMore, ownedIds } = useSearch();
+  const { results, loading, loadingMore, error, search, loadMore, ownedIds, fetchOwnedIds } = useSearch();
+  // Al volver del detalle (o tras agregar rápido) el "+" debe reflejar lo que
+  // ya está en la biblioteca; antes solo se pedía una vez.
+  useFocusEffect(
+    useCallback(() => {
+      fetchOwnedIds();
+    }, [fetchOwnedIds]),
+  );
   const { addToCollection } = useLibrary();
   const navigation = useNavigation<SearchNav>();
   const { width } = useWindowDimensions();
@@ -123,6 +130,7 @@ export default function SearchScreen() {
     if (!quickAddGame) return;
     try {
       await addToCollection(quickAddGame.externalId, status);
+      fetchOwnedIds();
       const label = { WISHLIST: 'Deseado', OWNED: 'Comprado', PLAYING: 'Jugando', COMPLETED: 'Completado', DROPPED: 'Abandonado' }[status];
       Toast.show({ type: 'success', text1: 'Agregado', text2: `${quickAddGame.title} como "${label}"`, position: 'bottom', visibilityTime: 2000 });
       setQuickAddGame(null);

@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from '
 import { createMMKV } from 'react-native-mmkv';
 import * as Keychain from 'react-native-keychain';
 import * as api from '../services/api';
+import { clearUserCache } from '../services/mutationQueue';
 
 // MMKV solo guarda datos no sensibles (perfil); los tokens viven en Keychain.
 const storage = createMMKV({ id: 'gamevault' });
@@ -56,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await api.logout().catch(() => {});
     await Keychain.resetGenericPassword({ service: KEYCHAIN_SERVICE });
     storage.remove('user');
+    clearUserCache();
     setToken(null);
     api.setTokens(null, null);
     setUser(null);
