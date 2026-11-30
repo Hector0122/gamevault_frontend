@@ -82,8 +82,10 @@ android {
         applicationId "com.gamevaultmobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // El workflow de release los pasa con -PversionCode/-PversionName
+        // (versionCode tiene que crecer en cada APK para poder actualizar).
+        versionCode((findProperty('versionCode') ?: '1').toInteger())
+        versionName(findProperty('versionName') ?: '1.0')
     }
     signingConfigs {
         debug {
@@ -92,11 +94,14 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Keystore de release: lo escribe el workflow desde los secrets de
+        // GitHub; las contraseñas llegan por variables de entorno (antes
+        // estaban escritas aquí, en un repo público).
         release {
-            storeFile file('release.keystore')
-            storePassword 'gamevault123'
-            keyAlias 'gamevault'
-            keyPassword 'gamevault123'
+            storeFile file('gamevault-release.keystore')
+            storePassword System.getenv('GAMEVAULT_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('GAMEVAULT_KEY_ALIAS') ?: 'gamevault'
+            keyPassword System.getenv('GAMEVAULT_KEY_PASSWORD')
         }
     }
     buildTypes {
@@ -104,7 +109,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig signingConfigs.release
+            signingConfig file('gamevault-release.keystore').exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }

@@ -235,8 +235,25 @@ export default function LibraryScreen() {
     }
   }
 
-  async function handleRating(gameId: string, rating: number) {
-    await updateNotes(gameId, { rating }, true);
+  // Los toques rápidos (estrellas, estado, prioridad, borrar) fallaban en
+  // silencio: la promesa rechazada no la atrapaba nadie.
+  function withErrorToast(action: Promise<unknown>, text2: string) {
+    action.catch(() =>
+      Toast.show({
+        type: 'error',
+        text1: 'Error',
+        text2,
+        position: 'bottom',
+        visibilityTime: 2000,
+      }),
+    );
+  }
+
+  function handleRating(gameId: string, rating: number) {
+    withErrorToast(
+      updateNotes(gameId, { rating }, true),
+      'No se pudo guardar la calificación',
+    );
   }
 
   function handleDelete(gameId: string, title: string) {
@@ -245,7 +262,11 @@ export default function LibraryScreen() {
       {
         text: 'Eliminar',
         style: 'destructive',
-        onPress: () => removeGame(gameId),
+        onPress: () =>
+          withErrorToast(
+            removeGame(gameId),
+            'No se pudo eliminar. Revisa tu conexión.',
+          ),
       },
     ]);
   }
@@ -395,7 +416,10 @@ export default function LibraryScreen() {
               onPress={() => {
                 const idx = statuses.findIndex(s => s.key === userGame.status);
                 const next = statuses[(idx + 1) % statuses.length].key;
-                changeStatus(userGame.gameId, next);
+                withErrorToast(
+                  changeStatus(userGame.gameId, next),
+                  'No se pudo cambiar el estado',
+                );
               }}
             >
               <Text style={[styles.statusArrowBase, statusTextDynamic]}> ▼</Text>
@@ -418,7 +442,10 @@ export default function LibraryScreen() {
             onPress={() => {
               const idx = priorityCycle.indexOf(userGame.priority);
               const next = priorityCycle[(idx + 1) % priorityCycle.length];
-              updatePriority(userGame.gameId, next);
+              withErrorToast(
+                updatePriority(userGame.gameId, next),
+                'No se pudo cambiar la prioridad',
+              );
             }}
             style={styles.priorityButton}
           >
@@ -474,16 +501,18 @@ export default function LibraryScreen() {
         </Text>
         <View style={styles.headerActions}>
           <TouchableOpacity
-            onPress={() => {
-              const url = exportUrl({
-                search: searchQuery || undefined,
-                status: statusFilter ?? undefined,
-                platform: platformFilter ?? undefined,
-                genre: genreFilter ?? undefined,
-                sort: sortKey,
-              });
-              Linking.openURL(url);
-            }}
+            onPress={() =>
+              withErrorToast(
+                exportUrl({
+                  search: searchQuery || undefined,
+                  status: statusFilter ?? undefined,
+                  platform: platformFilter ?? undefined,
+                  genre: genreFilter ?? undefined,
+                  sort: sortKey,
+                }).then(url => Linking.openURL(url)),
+                'No se pudo exportar',
+              )
+            }
           >
             <Icon name="file-export-outline" size={iconSize.md} color={colors.primary} />
           </TouchableOpacity>

@@ -8,29 +8,17 @@ import { NetworkError } from './api';
 const store = createMMKV({ id: 'gamevault_cache' });
 const QUEUE_KEY = 'pending_mutations';
 
-export type PendingMutation =
-  | { id: string; ts: number; type: 'status'; gameId: string; status: string }
+export type QueuedMutation =
+  | { type: 'status'; gameId: string; status: string }
+  | { type: 'hours'; gameId: string; hoursPlayed: number }
   | {
-      id: string;
-      ts: number;
-      type: 'hours';
-      gameId: string;
-      hoursPlayed: number;
-    }
-  | {
-      id: string;
-      ts: number;
       type: 'notes';
       gameId: string;
       data: { rating?: number | null; notes?: string | null };
     }
-  | {
-      id: string;
-      ts: number;
-      type: 'priority';
-      gameId: string;
-      priority: string | null;
-    };
+  | { type: 'priority'; gameId: string; priority: string | null };
+
+export type PendingMutation = QueuedMutation & { id: string; ts: number };
 
 function loadQueue(): PendingMutation[] {
   const raw = store.getString(QUEUE_KEY);
@@ -41,31 +29,28 @@ function saveQueue(queue: PendingMutation[]) {
   store.set(QUEUE_KEY, JSON.stringify(queue));
 }
 
-export function enqueueMutation(
-  mutation:
-    | { type: 'status'; gameId: string; status: string }
-    | { type: 'hours'; gameId: string; hoursPlayed: number }
-    | {
-        type: 'notes';
-        gameId: string;
-        data: { rating?: number | null; notes?: string | null };
-      }
-    | { type: 'priority'; gameId: string; priority: string | null },
-) {
+export function enqueueMutation(mutation: QueuedMutation) {
   const queue = loadQueue();
   queue.push({
     ...mutation,
     id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     ts: Date.now(),
-  } as PendingMutation);
+  });
   saveQueue(queue);
+}
+
+// Al cerrar sesión: biblioteca/dashboard en caché y cambios pendientes son de
+// ese usuario; si no se borran, el siguiente usuario los ve y los sincroniza
+// en SU cuenta.
+export function clearUserCache() {
+  store.clearAll();
 }
 
 export function getPendingMutationCount(): number {
   return loadQueue().length;
 }
 
-function applyMutation(m: PendingMutation) {
+export function applyMutation(m: QueuedMutation) {
   switch (m.type) {
     case 'status':
       return api.updateStatus(m.gameId, m.status);

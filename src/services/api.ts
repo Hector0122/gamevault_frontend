@@ -6,7 +6,11 @@ import type {
   UserGame,
 } from '../types';
 
-const API_BASE = 'https://gamevaultserver-production.up.railway.app/api';
+// En dev apunta al server local (10.0.2.2 = localhost del host desde el
+// emulador Android) para no crear ni borrar datos reales al probar.
+const API_BASE = __DEV__
+  ? 'http://10.0.2.2:3001/api'
+  : 'https://gamevaultserver-production.up.railway.app/api';
 
 let authToken: string | null = null;
 let refreshTokenValue: string | null = null;
@@ -14,10 +18,6 @@ let refreshTokenValue: string | null = null;
 // cerrar sesión cuando el refresh token también expiró/fue revocado.
 let onTokensRefreshed: ((token: string, refreshToken: string) => void) | null = null;
 let onSessionExpired: (() => void) | null = null;
-
-export function setToken(token: string | null) {
-  authToken = token;
-}
 
 export function setTokens(token: string | null, refreshToken: string | null) {
   authToken = token;
@@ -37,28 +37,32 @@ export function setAuthCallbacks(callbacks: {
 // sentido reintentar más tarde desde una cola de sincronización offline.
 export class NetworkError extends Error {}
 
-let refreshInFlight: Promise<boolean> | null = null;
+// 'invalid' = el servidor rechazó el refresh token (sesión terminada).
+// 'failed' = no se pudo saber (sin red, 429, 5xx): NO se cierra la sesión.
+type RefreshResult = 'ok' | 'invalid' | 'failed';
+let refreshInFlight: Promise<RefreshResult> | null = null;
 
 // Único punto que llama a /auth/refresh; de-duplicado entre requests
 // concurrentes que fallan con 401 al mismo tiempo.
-async function refreshSession(): Promise<boolean> {
-  if (!refreshTokenValue) return false;
+export function refreshSession(): Promise<RefreshResult> {
+  if (!refreshTokenValue) return Promise.resolve('invalid');
   if (!refreshInFlight) {
-    refreshInFlight = (async () => {
+    refreshInFlight = (async (): Promise<RefreshResult> => {
       try {
         const res = await fetch(`${API_BASE}/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken: refreshTokenValue }),
         });
-        if (!res.ok) return false;
+        if (res.status === 401) return 'invalid';
+        if (!res.ok) return 'failed';
         const data = await res.json();
         authToken = data.token;
         refreshTokenValue = data.refreshToken;
         onTokensRefreshed?.(data.token, data.refreshToken);
-        return true;
+        return 'ok';
       } catch {
-        return false;
+        return 'failed';
       } finally {
         refreshInFlight = null;
       }
@@ -89,9 +93,10 @@ async function request<T>(
   }
 
   if (res.status === 401 && !_retried && refreshTokenValue) {
-    const refreshed = await refreshSession();
-    if (refreshed) return request<T>(url, options, true);
-    onSessionExpired?.();
+    const result = await refreshSession();
+    if (result === 'ok') return request<T>(url, options, true);
+    if (result === 'invalid') onSessionExpired?.();
+    else throw new NetworkError('No se pudo renovar la sesión');
   }
 
   if (!res.ok) {
@@ -122,8 +127,15 @@ export function register(email: string, password: string) {
   });
 }
 
-export function logout() {
-  return request<{ success: boolean }>('/auth/logout', { method: 'POST' });
+// Revoca solo la sesión de este dispositivo. Va directo (sin `request`)
+// para no intentar un refresh ni disparar onSessionExpired al cerrar sesión.
+export async function logout() {
+  if (!refreshTokenValue) return;
+  await fetch(`${API_BASE}/auth/logout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: refreshTokenValue }),
+  });
 }
 
 // Games
@@ -230,13 +242,16 @@ export function updatePriority(gameId: string, priority: string | null) {
   });
 }
 
-export function exportUrl(params?: {
+// La URL se abre en el navegador, que no puede renovar el token: se renueva
+// antes para que el token de la URL tenga su hora completa de vida.
+export async function exportUrl(params?: {
   search?: string;
   status?: string;
   platform?: string;
   genre?: string;
   sort?: string;
-}): string {
+}): Promise<string> {
+  await refreshSession();
   const q = new URLSearchParams();
   if (params) {
     if (params.search) q.set('search', params.search);
