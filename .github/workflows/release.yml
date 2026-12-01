@@ -23,7 +23,7 @@ jobs:
           version: 10.6.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - uses: actions/setup-java@v4
         with:
