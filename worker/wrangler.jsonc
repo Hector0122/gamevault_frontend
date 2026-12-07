@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-01",
   "d1_databases": [
     // database_id lo da `wrangler d1 create gamevault` (ver README.md). En local (`wrangler dev`) no hace falta.
-    { "binding": "DB", "database_name": "gamevault", "database_id": "REEMPLAZAR-CON-EL-ID-DE-wrangler-d1-create", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "gamevault", "database_id": "c67e0fab-ee0d-4650-a31a-631d3751ec66", "migrations_dir": "migrations" }
   ]
   // Secretos (`wrangler secret put <NOMBRE>`, nunca en este archivo):
   //   SYNC_TOKEN               llave personal: todo /api/* la exige como `Authorization: Bearer ...`
