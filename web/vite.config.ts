@@ -8,7 +8,7 @@ process.env.VITE_APP_VERSION ??= (() => {
   try { return execSync('git describe --tags --always --dirty', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return 'dev' }
 })()
 
-// Fondo de src/theme/colors.ts (neutrals[950]).
+// Fondo de la app (--bg en src/index.css).
 const FONDO = '#0A0B0D'
 
 export default defineConfig({

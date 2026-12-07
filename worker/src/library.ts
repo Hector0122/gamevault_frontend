@@ -1,6 +1,6 @@
 // La biblioteca en D1 con SQL directo. Las respuestas tienen la misma forma que
 // devolvía Prisma (UserGame con `game` adentro, fechas ISO, arrays) para que
-// los tipos del frontend (src/types) no cambien.
+// los tipos de la PWA (../web/src/types.ts) no cambien.
 import { HttpError, type Env } from './env'
 import { coverBig, getGameById } from './igdb'
 

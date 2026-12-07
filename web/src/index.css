@@ -1,4 +1,4 @@
-/* Valores de ../src/theme (tokens.ts y colors.ts de la app nativa): neutros
+/* Valores del tema de la antigua app nativa: neutros
    oscuros, rojo de marca, ámbar de acento y un color por estado. */
 @font-face { font-family: 'Archivo Black'; src: url('/fonts/ArchivoBlack-Regular.ttf') format('truetype'); font-display: swap; }
 @font-face { font-family: 'IBM Plex Mono'; src: url('/fonts/IBMPlexMono-Medium.ttf') format('truetype'); font-weight: 500; font-display: swap; }
