@@ -47,7 +47,7 @@ describe('llave personal', () => {
     expect((await h.call('GET', '/games')).status).toBe(401)
   })
 
-  it('ruta desconocida: 404 con { error }', async () => {
+  it('ruta desconocida de la API: 404 con { error }', async () => {
     expect(await createHarness().call('GET', '/nada')).toEqual({ status: 404, body: { error: 'Ruta no encontrada' } })
   })
 })
@@ -342,4 +342,10 @@ describe('secretos faltantes', () => {
     expect(await h.call('GET', '/search?q=x')).toEqual({ status: 503, body: { error: 'Faltan los secretos IGDB_CLIENT_ID e IGDB_CLIENT_SECRET' } })
     expect(await h.call('GET', '/deals/wishlist')).toEqual({ status: 503, body: { error: 'Falta el secreto ISTHEREANYDEAL_API_KEY' } })
   })
+})
+
+it('lo que no es /api lo sirve la PWA, sin pedir llave', async () => {
+  const h = createHarness()
+  const res = await (await import('../src/index')).default.fetch(new Request('https://gamevault.test/biblioteca'), h.env)
+  expect(await res.text()).toBe('<!doctype html>PWA')
 })

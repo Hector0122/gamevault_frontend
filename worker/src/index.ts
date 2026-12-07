@@ -94,8 +94,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
-    // shortcut: sin PWA todavía; en la etapa 2 lo que no es /api/* lo sirve env.ASSETS.
-    if (!url.pathname.startsWith('/api/')) return json({ error: 'No encontrado' }, 404)
+    // run_worker_first solo manda /api/* aquí; esto cubre `wrangler dev` y cualquier otra ruta.
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     try {
       if (!(await isAuthorized(req, env.SYNC_TOKEN))) throw new HttpError(401, 'Llave incorrecta')
       return await route(req, env, url)

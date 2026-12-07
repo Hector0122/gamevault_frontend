@@ -8,12 +8,14 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
  * @type {import('@react-native/metro-config').MetroConfig}
  */
 const defaultConfig = getDefaultConfig(__dirname);
-// worker/ (Cloudflare Worker) no es parte de la app: que Metro no lo rastree.
+// worker/ (Cloudflare Worker) y web/ (PWA) no son parte de la app: que Metro no los rastree.
 const config = {
   resolver: {
     blockList: [
       defaultConfig.resolver.blockList,
-      new RegExp(`^${path.join(__dirname, 'worker').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/.*`),
+      ...['worker', 'web'].map(
+        dir => new RegExp(`^${path.join(__dirname, dir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/.*`),
+      ),
     ],
   },
 };
