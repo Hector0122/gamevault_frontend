@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database
+  /** La PWA (../web/dist). */
+  ASSETS: Fetcher
   /** Llave personal: todo /api/* exige `Authorization: Bearer <SYNC_TOKEN>`. */
   SYNC_TOKEN?: string
   IGDB_CLIENT_ID?: string

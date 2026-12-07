@@ -2,7 +2,7 @@
 
 API de gamevault en un Cloudflare Worker con D1 (reemplaza al Express + Postgres
 de Railway). Sin usuarios ni login: todo `/api/*` exige la llave personal
-`Authorization: Bearer <SYNC_TOKEN>`. En la etapa 2 este mismo Worker servirá la PWA.
+`Authorization: Bearer <SYNC_TOKEN>`. El mismo Worker sirve la PWA (`../web/dist`) en el resto de las rutas, como viñeta.
 
 ```sh
 pnpm install
@@ -10,7 +10,8 @@ pnpm test            # vitest: D1 falso sobre node:sqlite con las migraciones re
 pnpm typecheck
 pnpm migrate:local   # D1 local para wrangler dev
 cp .dev.vars.example .dev.vars   # pon una SYNC_TOKEN cualquiera (y las llaves si las tienes)
-pnpm dev             # http://localhost:8787/api/...
+pnpm build:web      # compila la PWA en ../web/dist
+pnpm dev             # http://localhost:8787 (PWA) y /api/...
 ```
 
 | Ruta | Qué hace |

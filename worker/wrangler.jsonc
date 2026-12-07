@@ -3,6 +3,14 @@
   "name": "gamevault",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // La PWA (../web, `pnpm build` la deja en ../web/dist). /api/* va al Worker; lo demás son archivos
+  // estáticos y cualquier ruta desconocida devuelve index.html (el router de la PWA decide).
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
   "d1_databases": [
     // database_id lo da `wrangler d1 create gamevault` (ver README.md). En local (`wrangler dev`) no hace falta.
     { "binding": "DB", "database_name": "gamevault", "database_id": "REEMPLAZAR-CON-EL-ID-DE-wrangler-d1-create", "migrations_dir": "migrations" }
