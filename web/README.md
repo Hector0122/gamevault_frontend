@@ -17,5 +17,7 @@ pnpm dev         # http://localhost:5173, /api va a `pnpm dev` de ../worker (o a
 | `src/router.ts` | rutas con URL (`/`, `/buscar?q=`, `/juego/:externalId`, `/ofertas`, `/dashboard`) |
 | `src/screens/` | Biblioteca, Buscar, Detalle, Ofertas, Dashboard y la pantalla de la llave |
 | `src/types.ts` | tipos de la API del Worker |
+| `src/tokens.css`, `src/fonts/` | copias de [arcd_kit](https://github.com/Hector0122/arcd_kit) (colores, escalas, fuentes woff2): no se editan, se vuelven a copiar del kit |
+| `src/index.css` | estilos de la app sobre las variables del kit (`<html data-app="gamevault" data-theme="dark">`) |
 
 La versión (`git describe`, o `VITE_APP_VERSION`) se ve al pie del Dashboard.

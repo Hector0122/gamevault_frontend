@@ -8,7 +8,7 @@ process.env.VITE_APP_VERSION ??= (() => {
   try { return execSync('git describe --tags --always --dirty', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return 'dev' }
 })()
 
-// Fondo de la app (--bg en src/index.css).
+// Fondo de la app (--background de arcd_kit en modo oscuro, src/tokens.css): el manifest pide un hex.
 const FONDO = '#0A0B0D'
 
 export default defineConfig({
@@ -33,7 +33,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,ttf}'],
+        globPatterns: ['**/*.{js,css,html,png,woff2}'],
         navigateFallbackDenylist: [/^\/api\//],
         // Portadas de IGDB: se guardan al verlas, así la biblioteca se ve sin internet.
         runtimeCaching: [
