@@ -6,4 +6,7 @@ module.exports = {
   transformIgnorePatterns: [
     'node_modules/(?!(\\.pnpm|(jest-)?react-native|@react-native(-community)?|@react-navigation|react-native-.*)/)',
   ],
+  // worker/ es otro paquete (Cloudflare Worker) con sus propios tests en vitest.
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/worker/'],
+  modulePathIgnorePatterns: ['<rootDir>/worker/'],
 };

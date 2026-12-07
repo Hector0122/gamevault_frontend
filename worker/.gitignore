@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+.dev.vars
+# SQL generado por scripts/railway-to-d1.ts: trae tu biblioteca
+/gamevault-*.sql

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gamevault",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    // database_id lo da `wrangler d1 create gamevault` (ver README.md). En local (`wrangler dev`) no hace falta.
+    { "binding": "DB", "database_name": "gamevault", "database_id": "c67e0fab-ee0d-4650-a31a-631d3751ec66", "migrations_dir": "migrations" }
+  ]
+  // Secretos (`wrangler secret put <NOMBRE>`, nunca en este archivo):
+  //   SYNC_TOKEN               llave personal: todo /api/* la exige como `Authorization: Bearer ...`
+  //   IGDB_CLIENT_ID           app de Twitch (IGDB): búsqueda, detalle y portadas
+  //   IGDB_CLIENT_SECRET
+  //   ISTHEREANYDEAL_API_KEY   ofertas
+  //   GROQ_API_KEY             recomendaciones con IA
+  // En local van en .dev.vars (ver .dev.vars.example).
+}
