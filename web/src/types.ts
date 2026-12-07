@@ -1,4 +1,4 @@
-// Copiado de ../src/types/index.ts (app React Native), más los tipos nuevos del Worker.
+// Tipos de la API del Worker (vienen de la antigua app React Native, más los nuevos del Worker).
 export interface Game {
   id: string;
   externalId: number;

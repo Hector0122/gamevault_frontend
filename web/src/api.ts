@@ -1,5 +1,4 @@
-// Llamadas al Worker (mismo origen, /api). Las firmas siguen las de
-// ../src/services/api.ts sin tokens ni refresh: solo la llave personal.
+// Llamadas al Worker (mismo origen, /api). Sin tokens ni refresh: solo la llave personal.
 import { guardarLlave, leerLlave } from './llave'
 import type { DealRecommendation, GamePatch, GameStatus, IGDBGameResult, UserGame, WishlistDeal } from './types'
 
