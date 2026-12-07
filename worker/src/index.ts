@@ -1,0 +1,109 @@
+// API de gamevault en un Worker con D1. Sin cuentas: todo /api/* exige la llave
+// personal (secreto SYNC_TOKEN). Errores como el errorHandler de Express: `{ error }`.
+import { isAuthorized } from './auth'
+import { HttpError, type Env } from './env'
+import { getGameById, searchGames } from './igdb'
+import { addGame, listGames, PRIORITIES, removeGame, STATUSES, updateGame, type GamePatch, type GameStatus } from './library'
+import { getRecommendations, getWishlistDeals } from './recommendations'
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
+
+const bad = (message: string) => new HttpError(400, message)
+const MAX_NOTES = 10_000
+
+async function readBody(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const body = await req.json()
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body as Record<string, unknown>
+  } catch {
+    /* abajo */
+  }
+  throw bad('JSON inválido')
+}
+
+const isStatus = (v: unknown): v is GameStatus => STATUSES.includes(v as GameStatus)
+
+/** Valida el PATCH (mismas reglas que los controladores de Express) y deja solo los campos conocidos. */
+export function parsePatch(body: Record<string, unknown>): GamePatch {
+  const out: GamePatch = {}
+  const { status, hoursPlayed, rating, notes, priority } = body
+  if (status !== undefined) {
+    if (!isStatus(status)) throw bad(`status debe ser uno de: ${STATUSES.join(', ')}`)
+    out.status = status
+  }
+  if (hoursPlayed !== undefined) {
+    if (typeof hoursPlayed !== 'number' || !Number.isFinite(hoursPlayed) || hoursPlayed < 0) throw bad('hoursPlayed debe ser un número no negativo')
+    out.hoursPlayed = hoursPlayed
+  }
+  if (rating !== undefined) {
+    if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 0 && (rating as number) <= 5)) throw bad('rating debe ser un entero entre 0 y 5, o null')
+    out.rating = rating as number | null
+  }
+  if (notes !== undefined) {
+    if (notes !== null && (typeof notes !== 'string' || notes.length > MAX_NOTES)) throw bad(`notes debe ser texto de hasta ${MAX_NOTES} caracteres`)
+    out.notes = notes as string | null
+  }
+  if (priority !== undefined) {
+    if (priority !== null && !PRIORITIES.includes(priority as never)) throw bad('priority debe ser HIGH, MEDIUM, LOW o null')
+    out.priority = priority as GamePatch['priority']
+  }
+  if (Object.keys(out).length === 0) throw bad('Nada que cambiar')
+  return out
+}
+
+async function route(req: Request, env: Env, url: URL): Promise<Response> {
+  const { pathname: path } = url
+  const method = req.method
+  let m: RegExpMatchArray | null
+
+  if (method === 'GET' && path === '/api/search') {
+    const q = url.searchParams.get('q')?.trim()
+    if (!q) throw bad('Falta el parámetro "q"')
+    const offset = Math.max(parseInt(url.searchParams.get('offset') ?? '') || 0, 0)
+    return json(await searchGames(env, q, offset))
+  }
+  if (method === 'GET' && (m = path.match(/^\/api\/igdb\/(\d+)$/))) {
+    const game = await getGameById(env, Number(m[1]))
+    if (!game) throw new HttpError(404, 'No encontrado')
+    return json(game)
+  }
+  if (path === '/api/games') {
+    if (method === 'GET') return json(await listGames(env.DB))
+    if (method === 'POST') {
+      const { externalId, status = 'OWNED' } = await readBody(req)
+      if (!Number.isInteger(externalId) || (externalId as number) <= 0) throw bad('externalId debe ser un entero positivo')
+      if (!isStatus(status)) throw bad(`status debe ser uno de: ${STATUSES.join(', ')}`)
+      return json(await addGame(env, externalId as number, status), 201)
+    }
+  }
+  if ((m = path.match(/^\/api\/games\/([^/]+)$/))) {
+    const gameId = decodeURIComponent(m[1])
+    if (method === 'PATCH') return json(await updateGame(env.DB, gameId, parsePatch(await readBody(req))))
+    if (method === 'DELETE') {
+      await removeGame(env.DB, gameId)
+      return json({ success: true })
+    }
+  }
+  if (method === 'GET' && path === '/api/deals') return json(await getRecommendations(env, url.searchParams.has('refresh')))
+  if (method === 'GET' && path === '/api/deals/wishlist') return json(await getWishlistDeals(env))
+
+  throw new HttpError(404, 'Ruta no encontrada')
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url)
+    // shortcut: sin PWA todavía; en la etapa 2 lo que no es /api/* lo sirve env.ASSETS.
+    if (!url.pathname.startsWith('/api/')) return json({ error: 'No encontrado' }, 404)
+    try {
+      if (!(await isAuthorized(req, env.SYNC_TOKEN))) throw new HttpError(401, 'Llave incorrecta')
+      return await route(req, env, url)
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status)
+      console.error(e)
+      // El detalle queda en el log; al cliente no se le mandan internals.
+      return json({ error: 'Error interno del servidor' }, 500)
+    }
+  },
+} satisfies ExportedHandler<Env>
