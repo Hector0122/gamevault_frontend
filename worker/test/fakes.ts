@@ -76,6 +76,7 @@ export function createHarness(env: Partial<Env> = {}) {
   const { d1, sqlite } = createFakeD1()
   const fullEnv: Env = {
     DB: d1,
+    ASSETS: { fetch: async () => new Response('<!doctype html>PWA', { headers: { 'content-type': 'text/html' } }) } as unknown as Fetcher,
     SYNC_TOKEN: TOKEN,
     IGDB_CLIENT_ID: 'igdb-id',
     IGDB_CLIENT_SECRET: 'igdb-secret',
