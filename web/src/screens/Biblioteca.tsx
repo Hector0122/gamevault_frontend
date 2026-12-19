@@ -2,20 +2,13 @@ import { mdiFileExportOutline, mdiRefresh } from '@mdi/js'
 import { useMemo, useState } from 'react'
 import { Cover, DeleteButton, Spinner, Stars, StatusSelect } from '../components'
 import { Icon } from '../Icon'
-import { enVariasTiendas, facets, filterAndSort, PRIORITIES, STATUSES, storeLabel, storesOf, toCsv, type Filters, type SortKey, type StoreFilter } from '../lib'
+import { enVariasTiendas, facets, filterAndSort, PRIORITIES, STATUSES, storeLabel, storesOf, toCsv, type Filters, type StoreFilter } from '../lib'
 import { enlace } from '../router'
 import { refresh, removeGame, updateGame, useLibrary } from '../store'
 import { Toast } from '../toast'
 import type { GamePatch, Priority, UserGame } from '../types'
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: 'recent', label: 'Reciente' },
-  { key: 'title', label: 'A-Z' },
-  { key: 'hours', label: 'Horas' },
-  { key: 'rating', label: 'Rating' },
-]
-
-// Los filtros sobreviven a ir al detalle y volver.
+// Los filtros sobreviven a ir al detalle y volver. Sin menús de plataforma, género ni orden: la lista va de la más reciente a la más vieja.
 let savedFilters: Filters = { search: '', status: null, platform: null, genre: null, store: null, sort: 'recent' }
 
 const fail = (text1: string) => () => Toast.show({ type: 'error', text1 })
@@ -33,7 +26,7 @@ export function Biblioteca() {
   const [f, setF] = useState(savedFilters)
   const set = (patch: Partial<Filters>) => setF((prev) => (savedFilters = { ...prev, ...patch }))
   const shown = useMemo(() => filterAndSort(lib.games, f), [lib.games, f])
-  const { platforms, genres, stores } = useMemo(() => facets(lib.games), [lib.games])
+  const { stores } = useMemo(() => facets(lib.games), [lib.games])
 
   if (!lib.loaded) return <Spinner label="Cargando biblioteca…" />
 
@@ -82,18 +75,6 @@ export function Biblioteca() {
               ))}
             </div>
             <div className="selects">
-              <select className="entrada" value={f.platform ?? ''} onChange={(e) => set({ platform: e.target.value || null })} aria-label="Plataforma">
-                <option value="">Plataforma</option>
-                {platforms.map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </select>
-              <select className="entrada" value={f.genre ?? ''} onChange={(e) => set({ genre: e.target.value || null })} aria-label="Género">
-                <option value="">Género</option>
-                {genres.map((g) => (
-                  <option key={g}>{g}</option>
-                ))}
-              </select>
               <select className="entrada" value={f.store ?? ''} onChange={(e) => set({ store: (e.target.value || null) as StoreFilter | null })} aria-label="Tienda">
                 <option value="">Tienda</option>
                 {stores.map((s) => (
@@ -103,13 +84,6 @@ export function Biblioteca() {
                 ))}
                 <option value="MANY">En varias tiendas</option>
                 <option value="NONE">Sin tienda</option>
-              </select>
-              <select className="entrada" value={f.sort} onChange={(e) => set({ sort: e.target.value as SortKey })} aria-label="Ordenar">
-                {SORTS.map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                  </option>
-                ))}
               </select>
             </div>
           </div>
