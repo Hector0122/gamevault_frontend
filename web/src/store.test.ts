@@ -73,3 +73,15 @@ it('un 401 borra la llave para volver a pedirla', async () => {
   await expect(store.refresh()).rejects.toThrow('Llave incorrecta')
   expect(mem['gamevault.llave']).toBeUndefined()
 })
+
+it('una copia del caché de antes de las tiendas abre sin tiendas; los cambios de tienda se guardan sin señal', async () => {
+  mem['gamevault.biblioteca'] = JSON.stringify([game('a')])
+  const store = await import('./store')
+  expect(store.getLibrary().games[0]).toMatchObject({ stores: [], storeNote: null })
+  online = false
+  await store.updateGame('a', { stores: ['STEAM', 'GOG'], storeNote: 'GOG: regalo' })
+  expect(store.getLibrary().games[0]).toMatchObject({ stores: ['STEAM', 'GOG'], storeNote: 'GOG: regalo' })
+  online = true
+  await store.refresh()
+  expect(patches).toEqual([['a', { stores: ['STEAM', 'GOG'], storeNote: 'GOG: regalo' }]])
+})

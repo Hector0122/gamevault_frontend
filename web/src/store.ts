@@ -1,12 +1,12 @@
 // La biblioteca completa en memoria, con copia en localStorage para abrir sin
-// internet. Los cambios (estado, horas, notas, rating, prioridad) se aplican
+// internet. Los cambios (estado, horas, notas, rating, prioridad, tiendas) se aplican
 // al instante; si no hay señal quedan pendientes y se mandan al volver a
 // cargar o al recuperar la conexión (antes services/mutationQueue.ts).
 // Agregar y borrar sí necesitan red, como en la app.
 import { useSyncExternalStore } from 'react'
 import * as api from './api'
 import { NetworkError } from './api'
-import type { GamePatch, GameStatus, UserGame } from './types'
+import type { GamePatch, GameStatus, Store, UserGame } from './types'
 
 const LIB_KEY = 'gamevault.biblioteca'
 const PENDING_KEY = 'gamevault.pendientes'
@@ -37,7 +37,8 @@ const write = (key: string, value: unknown) => {
 
 /** Cambios pendientes por juego; varios cambios al mismo juego se juntan (gana el último por campo). */
 let pending: Record<string, GamePatch> = read(PENDING_KEY, {})
-const cached = read<UserGame[] | null>(LIB_KEY, null)
+// Una copia guardada antes de las tiendas no trae `stores` ni `storeNote`.
+const cached = read<UserGame[] | null>(LIB_KEY, null)?.map((g) => ({ ...g, stores: g.stores ?? [], storeNote: g.storeNote ?? null })) ?? null
 let state: LibraryState = { games: cached ?? [], loaded: !!cached, loading: false, offline: false, pending: Object.keys(pending).length }
 
 const listeners = new Set<() => void>()
@@ -119,8 +120,8 @@ export async function updateGame(gameId: string, patch: GamePatch) {
   }
 }
 
-export async function addGame(externalId: number, status: GameStatus) {
-  const added = await api.addGame(externalId, status)
+export async function addGame(externalId: number, status: GameStatus, stores?: Store[]) {
+  const added = await api.addGame(externalId, status, stores)
   const games = [added, ...state.games.filter((g) => g.gameId !== added.gameId)]
   write(LIB_KEY, games)
   set({ games })

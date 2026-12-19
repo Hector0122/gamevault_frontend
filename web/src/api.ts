@@ -1,6 +1,6 @@
 // Llamadas al Worker (mismo origen, /api). Sin tokens ni refresh: solo la llave personal.
 import { guardarLlave, leerLlave } from './llave'
-import type { DealRecommendation, GamePatch, GameStatus, IGDBGameResult, UserGame, WishlistDeal } from './types'
+import type { DealRecommendation, GamePatch, GameStatus, IGDBGameResult, Store, UserGame, WishlistDeal } from './types'
 
 /** No llegó al servidor (sin señal): tiene sentido reintentar después. */
 export class NetworkError extends Error {}
@@ -29,7 +29,7 @@ const send = (method: string, body: unknown) => ({ method, body: JSON.stringify(
 export const searchGames = (q: string, offset = 0) => request<IGDBGameResult[]>(`/search?q=${encodeURIComponent(q)}&offset=${offset}`)
 export const getIgdbGame = (externalId: number) => request<IGDBGameResult>(`/igdb/${externalId}`)
 export const getLibrary = () => request<UserGame[]>('/games')
-export const addGame = (externalId: number, status: GameStatus) => request<UserGame>('/games', send('POST', { externalId, status }))
+export const addGame = (externalId: number, status: GameStatus, stores?: Store[]) => request<UserGame>('/games', send('POST', { externalId, status, stores }))
 export const updateGame = (gameId: string, patch: GamePatch) => request<UserGame>(`/games/${encodeURIComponent(gameId)}`, send('PATCH', patch))
 export const removeGame = (gameId: string) => request<{ success: boolean }>(`/games/${encodeURIComponent(gameId)}`, { method: 'DELETE' })
 export const getRecommendations = (refresh = false) =>

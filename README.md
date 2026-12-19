@@ -10,6 +10,7 @@ Entre wishlists de Steam, notas sueltas y "algún día lo juego", la mayoría de
 ## Features
 
 - 🎮 Biblioteca con estado (wishlist/comprado/jugando/completado/abandonado), rating, horas, notas y prioridad de backlog
+- 🏪 En qué tienda(s) tienes cada juego (Steam, Epic, GOG, PlayStation, Nintendo…), con aviso cuando lo tienes repetido
 - 🔍 Búsqueda con metadata real (portada, tiempo estimado para completarlo, géneros) vía IGDB
 - 💰 Mejor precio de tu wishlist entre tiendas (IsThereAnyDeal)
 - 🤖 Recomendaciones con IA (Groq) a partir de tus juegos completados
