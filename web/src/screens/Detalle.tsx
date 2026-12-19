@@ -167,21 +167,40 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
               ))}
             </div>
           </fieldset>
-          <fieldset className="campo">
-            <legend className="rotulo">¿Dónde lo tienes?</legend>
-            <div className="chips">
-              {STORES.map((s) => (
-                <button key={s.key} type="button" className="chip tienda" aria-pressed={stores.includes(s.key)} onClick={() => toggleStore(s.key)}>
+          <div className="campo">
+            <label className="rotulo" htmlFor="agregar-tienda">
+              ¿Dónde lo tienes?
+            </label>
+            {/* Un select para agregar y etiquetas con × para quitar: caben varias tiendas sin una fila de chips. */}
+            <select
+              id="agregar-tienda"
+              className="entrada"
+              value=""
+              onChange={(e) => e.target.value && toggleStore(e.target.value as Store)}
+              disabled={stores.length === STORES.length}
+            >
+              <option value="">{stores.length ? 'Agregar otra tienda…' : 'Elige la tienda…'}</option>
+              {STORES.filter((s) => !stores.includes(s.key)).map((s) => (
+                <option key={s.key} value={s.key}>
                   {s.label}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
+            {stores.length > 0 && (
+              <div className="plataformas">
+                {stores.map((s) => (
+                  <button key={s} type="button" className="etiqueta tienda quitar" onClick={() => toggleStore(s)} aria-label={`Quitar ${storeLabel(s)}`}>
+                    {storeLabel(s)} ×
+                  </button>
+                ))}
+              </div>
+            )}
             {stores.length > 1 && (
               <p className="repetido" role="status">
                 Lo tienes en {stores.length} tiendas: {stores.map(storeLabel).join(', ')}
               </p>
             )}
-          </fieldset>
+          </div>
           {userGame && (
             <label className="campo">
               <span className="rotulo">Nota de tienda</span>
