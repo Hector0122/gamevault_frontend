@@ -1,4 +1,4 @@
-import { dashboard, facets, filterAndSort, igdbToGame, normalize, toCsv, type Filters } from './lib'
+import { dashboard, enVariasTiendas, facets, filterAndSort, igdbToGame, normalize, storesOf, tengoEn, toCsv, type Filters } from './lib'
 import { href, parse } from './router'
 import type { UserGame } from './types'
 
@@ -13,6 +13,8 @@ function ug(title: string, over: Partial<UserGame> = {}, game: Partial<UserGame[
     rating: null,
     notes: null,
     hoursPlayed: null,
+    stores: [],
+    storeNote: null,
     startedAt: null,
     completedAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -35,7 +37,7 @@ function ug(title: string, over: Partial<UserGame> = {}, game: Partial<UserGame[
   }
 }
 
-const ALL: Filters = { search: '', status: null, platform: null, genre: null, sort: 'recent' }
+const ALL: Filters = { search: '', status: null, platform: null, genre: null, store: null, sort: 'recent' }
 
 describe('filterAndSort', () => {
   const pokemon = ug('Pokémon Leyendas: Z-A', { status: 'PLAYING', hoursPlayed: 10, rating: 4 }, { platforms: ['Nintendo Switch'], genres: ['RPG'] })
@@ -68,7 +70,37 @@ describe('filterAndSort', () => {
   })
 
   it('facets de toda la biblioteca, sin repetir', () => {
-    expect(facets(games)).toEqual({ platforms: ['Nintendo Switch', 'PC', 'Wii U'], genres: ['Adventure', 'RPG'] })
+    expect(facets(games)).toEqual({ platforms: ['Nintendo Switch', 'PC', 'Wii U'], genres: ['Adventure', 'RPG'], stores: [] })
+  })
+})
+
+describe('tiendas', () => {
+  const scorn = ug('Scorn', { stores: ['STEAM', 'GOG'] })
+  const civ = ug('Civilization IV', { stores: ['GOG'] })
+  const sinTienda = ug('Hades')
+  const games = [scorn, civ, sinTienda]
+  const titles = (f: Partial<Filters>) => filterAndSort(games, { ...ALL, ...f, sort: 'title' }).map((g) => g.game.title)
+
+  it('filtra por tienda, sin tienda y en varias tiendas', () => {
+    expect(titles({ store: 'GOG' })).toEqual(['Civilization IV', 'Scorn'])
+    expect(titles({ store: 'STEAM' })).toEqual(['Scorn'])
+    expect(titles({ store: 'EPIC' })).toEqual([])
+    expect(titles({ store: 'NONE' })).toEqual(['Hades'])
+    expect(titles({ store: 'MANY' })).toEqual(['Scorn'])
+  })
+
+  it('facets solo de las tiendas en uso, en orden fijo', () => {
+    expect(facets(games).stores).toEqual(['STEAM', 'GOG'])
+  })
+
+  it('repetido, texto de búsqueda y copias viejas del caché sin stores', () => {
+    expect(enVariasTiendas(scorn)).toBe(true)
+    expect(enVariasTiendas(civ)).toBe(false)
+    expect(tengoEn(scorn)).toBe('En tu biblioteca: Steam, GOG')
+    expect(tengoEn(sinTienda)).toBe('En tu biblioteca')
+    const viejo = { ...sinTienda, stores: undefined } as unknown as UserGame
+    expect(storesOf(viejo)).toEqual([])
+    expect(filterAndSort([viejo], { ...ALL, store: 'NONE' })).toHaveLength(1)
   })
 })
 
@@ -85,13 +117,13 @@ it('dashboard: conteos y horas restantes de deseados, comprados y jugando', () =
 
 it('toCsv: BOM, comillas, saltos y sin fórmulas', () => {
   const csv = toCsv([
-    ug('Baldur\'s Gate 3', { status: 'PLAYING', rating: 5, hoursPlayed: 85.5, notes: 'Acto 2, "el bueno"\nsigue' }, { platforms: ['PC', 'PS5'], genres: ['RPG'], releaseDate: '2023-08-03T00:00:00.000Z' }),
+    ug('Baldur\'s Gate 3', { status: 'PLAYING', rating: 5, hoursPlayed: 85.5, notes: 'Acto 2, "el bueno"\nsigue', stores: ['STEAM', 'GOG'], storeNote: 'GOG: regalo' }, { platforms: ['PC', 'PS5'], genres: ['RPG'], releaseDate: '2023-08-03T00:00:00.000Z' }),
     ug('=HYPERLINK("x")', { notes: '+1' }),
   ])
-  expect(csv.startsWith('﻿Título,Estado,Rating,Horas,Notas,Plataformas,Géneros,Año\r\n')).toBe(true)
+  expect(csv.startsWith('﻿Título,Estado,Tiendas,Nota de tienda,Rating,Horas,Notas,Plataformas,Géneros,Año\r\n')).toBe(true)
   const lines = csv.slice(1).split('\r\n')
-  expect(lines[1]).toBe('Baldur\'s Gate 3,Jugando,5,85.5,"Acto 2, ""el bueno""\nsigue","PC, PS5",RPG,2023')
-  expect(lines[2]).toBe('"\'=HYPERLINK(""x"")",Comprado,,,\'+1,,,')
+  expect(lines[1]).toBe('Baldur\'s Gate 3,Jugando,"Steam, GOG",GOG: regalo,5,85.5,"Acto 2, ""el bueno""\nsigue","PC, PS5",RPG,2023')
+  expect(lines[2]).toBe('"\'=HYPERLINK(""x"")",Comprado,,,,,\'+1,,,')
 })
 
 it('igdbToGame: misma conversión que el server', () => {

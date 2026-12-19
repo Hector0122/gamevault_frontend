@@ -21,6 +21,9 @@ export interface UserGame {
   rating: number | null;
   notes: string | null;
   hoursPlayed: number | null;
+  /** Tiendas donde lo tienes; [] = sin registrar. */
+  stores: Store[];
+  storeNote: string | null;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
@@ -31,6 +34,8 @@ export interface UserGame {
 export type GameStatus = 'WISHLIST' | 'OWNED' | 'PLAYING' | 'COMPLETED' | 'DROPPED';
 
 export type Priority = 'HIGH' | 'MEDIUM' | 'LOW';
+
+export type Store = 'STEAM' | 'EPIC' | 'GOG' | 'PLAYSTATION' | 'NINTENDO' | 'XBOX' | 'AMAZON' | 'UBISOFT' | 'EA' | 'BATTLENET' | 'ITCH' | 'OTHER';
 
 export interface DashboardStats {
   total: number;
@@ -90,4 +95,6 @@ export interface GamePatch {
   rating?: number | null;
   notes?: string | null;
   priority?: Priority | null;
+  stores?: Store[];
+  storeNote?: string | null;
 }

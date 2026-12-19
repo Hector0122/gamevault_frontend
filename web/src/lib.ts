@@ -1,6 +1,6 @@
 // Lo que antes hacía el server con SQL (filtros, orden, facets, dashboard y
 // export) ahora corre en el cliente sobre la biblioteca completa.
-import type { DashboardStats, Game, GameStatus, IGDBGameResult, Priority, UserGame } from './types'
+import type { DashboardStats, Game, GameStatus, IGDBGameResult, Priority, Store, UserGame } from './types'
 
 export const STATUSES: { key: GameStatus; label: string }[] = [
   { key: 'WISHLIST', label: 'Deseado' },
@@ -18,13 +18,52 @@ export const PRIORITIES: { key: Priority | null; label: string }[] = [
   { key: 'LOW', label: '↓ Baja' },
 ]
 
+/** Mismo orden que STORES en ../../worker/src/library.ts. */
+export const STORES: { key: Store; label: string }[] = [
+  { key: 'STEAM', label: 'Steam' },
+  { key: 'EPIC', label: 'Epic Games' },
+  { key: 'GOG', label: 'GOG' },
+  { key: 'PLAYSTATION', label: 'PlayStation' },
+  { key: 'NINTENDO', label: 'Nintendo' },
+  { key: 'XBOX', label: 'Xbox' },
+  { key: 'AMAZON', label: 'Amazon / Prime' },
+  { key: 'UBISOFT', label: 'Ubisoft' },
+  { key: 'EA', label: 'EA' },
+  { key: 'BATTLENET', label: 'Battle.net' },
+  { key: 'ITCH', label: 'itch.io' },
+  { key: 'OTHER', label: 'Otra' },
+]
+export const storeLabel = (s: Store) => STORES.find((x) => x.key === s)?.label ?? s
+/** Una copia vieja del caché (antes de las tiendas) no trae `stores`. */
+export const storesOf = (ug: Pick<UserGame, 'stores'>): Store[] => ug.stores ?? []
+/** Lo tienes en más de una tienda: ya lo compraste dos veces. */
+export const enVariasTiendas = (ug: Pick<UserGame, 'stores'>) => storesOf(ug).length > 1
+
+/** "En tu biblioteca: Steam, GOG" (o sin tiendas si no las has puesto). */
+export const tengoEn = (ug: Pick<UserGame, 'stores'>) => {
+  const stores = storesOf(ug)
+  return stores.length ? `En tu biblioteca: ${stores.map(storeLabel).join(', ')}` : 'En tu biblioteca'
+}
+
+/** Filtro de tienda: una tienda, "sin tienda" o "en varias tiendas". */
+export type StoreFilter = Store | 'NONE' | 'MANY'
+
 export type SortKey = 'recent' | 'title' | 'hours' | 'rating'
 export interface Filters {
   search: string
   status: GameStatus | null
   platform: string | null
   genre: string | null
+  store: StoreFilter | null
   sort: SortKey
+}
+
+function matchesStore(ug: UserGame, f: StoreFilter | null | undefined) {
+  const stores = storesOf(ug)
+  if (!f) return true
+  if (f === 'NONE') return stores.length === 0
+  if (f === 'MANY') return stores.length > 1
+  return stores.includes(f)
 }
 
 /** Sin acentos ni mayúsculas: "pokemon" encuentra "Pokémon" (antes unaccent ILIKE en Postgres). */
@@ -39,7 +78,8 @@ export function filterAndSort(games: UserGame[], f: Filters): UserGame[] {
       (!q || normalize(ug.game.title).includes(q)) &&
       (!f.status || ug.status === f.status) &&
       (!f.platform || ug.game.platforms.includes(f.platform)) &&
-      (!f.genre || ug.game.genres.includes(f.genre)),
+      (!f.genre || ug.game.genres.includes(f.genre)) &&
+      matchesStore(ug, f.store),
   )
   const cmp: Record<SortKey, (a: UserGame, b: UserGame) => number> = {
     recent: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
@@ -52,7 +92,12 @@ export function filterAndSort(games: UserGame[], f: Filters): UserGame[] {
 
 export function facets(games: UserGame[]) {
   const sorted = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b, 'es'))
-  return { platforms: sorted(games.flatMap((g) => g.game.platforms)), genres: sorted(games.flatMap((g) => g.game.genres)) }
+  const used = new Set(games.flatMap(storesOf))
+  return {
+    platforms: sorted(games.flatMap((g) => g.game.platforms)),
+    genres: sorted(games.flatMap((g) => g.game.genres)),
+    stores: STORES.filter((s) => used.has(s.key)).map((s) => s.key),
+  }
 }
 
 export function dashboard(games: UserGame[]): DashboardStats {
@@ -83,6 +128,8 @@ export function toCsv(games: UserGame[]): string {
   const rows = games.map((ug) => [
     ug.game.title,
     statusLabel(ug.status),
+    storesOf(ug).map(storeLabel).join(', '),
+    ug.storeNote ?? null,
     ug.rating,
     ug.hoursPlayed,
     ug.notes,
@@ -91,7 +138,7 @@ export function toCsv(games: UserGame[]): string {
     ug.game.releaseDate ? new Date(ug.game.releaseDate).getUTCFullYear() : null,
   ])
   // BOM: sin él, Excel abre el UTF-8 como Latin-1 y rompe los acentos.
-  return '﻿' + [['Título', 'Estado', 'Rating', 'Horas', 'Notas', 'Plataformas', 'Géneros', 'Año'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
+  return '﻿' + [['Título', 'Estado', 'Tiendas', 'Nota de tienda', 'Rating', 'Horas', 'Notas', 'Plataformas', 'Géneros', 'Año'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
 }
 
 export const coverBig = (url?: string) => (url ? `https:${url.replace('t_thumb', 't_cover_big')}` : '')
