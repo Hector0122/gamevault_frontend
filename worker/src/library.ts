@@ -6,8 +6,11 @@ import { coverBig, getGameById } from './igdb'
 
 export const STATUSES = ['WISHLIST', 'OWNED', 'PLAYING', 'COMPLETED', 'DROPPED'] as const
 export const PRIORITIES = ['HIGH', 'MEDIUM', 'LOW'] as const
+/** Tiendas donde puedes tener un juego (las etiquetas están en ../web/src/lib.ts). */
+export const STORES = ['STEAM', 'EPIC', 'GOG', 'PLAYSTATION', 'NINTENDO', 'XBOX', 'AMAZON', 'UBISOFT', 'EA', 'BATTLENET', 'ITCH', 'OTHER'] as const
 export type GameStatus = (typeof STATUSES)[number]
 export type Priority = (typeof PRIORITIES)[number]
+export type Store = (typeof STORES)[number]
 
 export interface GamePatch {
   status?: GameStatus
@@ -15,6 +18,8 @@ export interface GamePatch {
   rating?: number | null
   notes?: string | null
   priority?: Priority | null
+  stores?: Store[]
+  storeNote?: string | null
 }
 
 interface Row {
@@ -25,6 +30,8 @@ interface Row {
   rating: number | null
   notes: string | null
   hours_played: number | null
+  stores: string
+  store_note: string | null
   started_at: string | null
   completed_at: string | null
   created_at: string
@@ -41,7 +48,7 @@ interface Row {
   time_to_beat_completely: number | null
 }
 
-const SELECT = `SELECT ug.id, ug.game_id, ug.status, ug.priority, ug.rating, ug.notes, ug.hours_played, ug.started_at,
+const SELECT = `SELECT ug.id, ug.game_id, ug.status, ug.priority, ug.rating, ug.notes, ug.hours_played, ug.stores, ug.store_note, ug.started_at,
   ug.completed_at, ug.created_at, ug.updated_at, g.external_id, g.title, g.description, g.cover_url, g.release_date,
   g.platforms, g.genres, g.time_to_beat_hastly, g.time_to_beat_normally, g.time_to_beat_completely
   FROM user_games ug JOIN games g ON g.id = ug.game_id`
@@ -54,6 +61,8 @@ export const toUserGame = (r: Row) => ({
   rating: r.rating,
   notes: r.notes,
   hoursPlayed: r.hours_played,
+  stores: JSON.parse(r.stores) as Store[],
+  storeNote: r.store_note,
   startedAt: r.started_at,
   completedAt: r.completed_at,
   createdAt: r.created_at,
@@ -86,7 +95,7 @@ async function getUserGame(db: D1Database, gameId: string) {
 }
 
 /** Agrega el juego de IGDB a la biblioteca (o cambia su estado si ya estaba). */
-export async function addGame(env: Env, externalId: number, status: GameStatus) {
+export async function addGame(env: Env, externalId: number, status: GameStatus, stores?: Store[]) {
   const now = new Date().toISOString()
   let game = await env.DB.prepare('SELECT id FROM games WHERE external_id = ?').bind(externalId).first<{ id: string }>()
   if (!game) {
@@ -119,12 +128,13 @@ export async function addGame(env: Env, externalId: number, status: GameStatus) 
       .first<{ id: string }>()
   }
   const inserted = await env.DB.prepare(
-    `INSERT INTO user_games (id, game_id, status, started_at, completed_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO NOTHING`,
+    `INSERT INTO user_games (id, game_id, status, stores, started_at, completed_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO NOTHING`,
   )
-    .bind(crypto.randomUUID(), game!.id, status, status === 'PLAYING' ? now : null, status === 'COMPLETED' ? now : null, now, now)
+    .bind(crypto.randomUUID(), game!.id, status, JSON.stringify(stores ?? []), status === 'PLAYING' ? now : null, status === 'COMPLETED' ? now : null, now, now)
     .run()
-  if (!inserted.meta.changes) return updateGame(env.DB, game!.id, { status })
+  // Ya estaba: cambia el estado y, si llegan tiendas, las reemplaza.
+  if (!inserted.meta.changes) return updateGame(env.DB, game!.id, stores ? { status, stores } : { status })
   return getUserGame(env.DB, game!.id)
 }
 
@@ -145,6 +155,8 @@ export async function updateGame(db: D1Database, gameId: string, patch: GamePatc
     rating: 'rating',
     notes: 'notes',
     priority: 'priority',
+    stores: 'stores',
+    storeNote: 'store_note',
     startedAt: 'started_at',
     completedAt: 'completed_at',
     updatedAt: 'updated_at',
@@ -152,7 +164,7 @@ export async function updateGame(db: D1Database, gameId: string, patch: GamePatc
   const keys = Object.keys(next).filter((k) => k in column)
   await db
     .prepare(`UPDATE user_games SET ${keys.map((k) => `${column[k]} = ?`).join(', ')} WHERE game_id = ?`)
-    .bind(...keys.map((k) => next[k]), gameId)
+    .bind(...keys.map((k) => (k === 'stores' ? JSON.stringify(next[k]) : next[k])), gameId)
     .run()
   return { ...current, ...Object.fromEntries(keys.map((k) => [k, next[k]])) }
 }

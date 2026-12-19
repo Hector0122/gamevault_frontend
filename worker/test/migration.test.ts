@@ -90,7 +90,8 @@ describe('railway-to-d1', () => {
     const library = Array.from({ length: 7 }, (_, i) => apiGame(i))
     const h = createHarness()
     h.sqlite.exec(toSql(library))
-    const strip = ({ game: { createdAt, updatedAt, ...game }, ...ug }: ApiUserGame) => ({ ...ug, game })
+    // Railway no tenía tiendas: los juegos migrados quedan sin tienda.
+    const strip = ({ game: { createdAt, updatedAt, ...game }, ...ug }: ApiUserGame) => ({ ...ug, stores: [], storeNote: null, game })
     expect((await h.call('GET', '/games')).body).toEqual(library.map(strip))
   })
 

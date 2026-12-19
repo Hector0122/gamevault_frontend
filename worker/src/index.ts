@@ -3,7 +3,7 @@
 import { isAuthorized } from './auth'
 import { HttpError, type Env } from './env'
 import { getGameById, searchGames } from './igdb'
-import { addGame, listGames, PRIORITIES, removeGame, STATUSES, updateGame, type GamePatch, type GameStatus } from './library'
+import { addGame, listGames, PRIORITIES, removeGame, STATUSES, STORES, updateGame, type GamePatch, type GameStatus, type Store } from './library'
 import { getRecommendations, getWishlistDeals } from './recommendations'
 
 const json = (body: unknown, status = 200) =>
@@ -11,6 +11,7 @@ const json = (body: unknown, status = 200) =>
 
 const bad = (message: string) => new HttpError(400, message)
 const MAX_NOTES = 10_000
+const MAX_STORE_NOTE = 500
 
 async function readBody(req: Request): Promise<Record<string, unknown>> {
   try {
@@ -24,10 +25,16 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
 
 const isStatus = (v: unknown): v is GameStatus => STATUSES.includes(v as GameStatus)
 
+/** Lista de tiendas conocidas, sin repetidas y en el orden de STORES. */
+export function parseStores(v: unknown): Store[] {
+  if (!Array.isArray(v) || !v.every((s) => STORES.includes(s as Store))) throw bad(`stores debe ser una lista con: ${STORES.join(', ')}`)
+  return STORES.filter((s) => v.includes(s))
+}
+
 /** Valida el PATCH (mismas reglas que los controladores de Express) y deja solo los campos conocidos. */
 export function parsePatch(body: Record<string, unknown>): GamePatch {
   const out: GamePatch = {}
-  const { status, hoursPlayed, rating, notes, priority } = body
+  const { status, hoursPlayed, rating, notes, priority, stores, storeNote } = body
   if (status !== undefined) {
     if (!isStatus(status)) throw bad(`status debe ser uno de: ${STATUSES.join(', ')}`)
     out.status = status
@@ -47,6 +54,11 @@ export function parsePatch(body: Record<string, unknown>): GamePatch {
   if (priority !== undefined) {
     if (priority !== null && !PRIORITIES.includes(priority as never)) throw bad('priority debe ser HIGH, MEDIUM, LOW o null')
     out.priority = priority as GamePatch['priority']
+  }
+  if (stores !== undefined) out.stores = parseStores(stores)
+  if (storeNote !== undefined) {
+    if (storeNote !== null && (typeof storeNote !== 'string' || storeNote.length > MAX_STORE_NOTE)) throw bad(`storeNote debe ser texto de hasta ${MAX_STORE_NOTE} caracteres`)
+    out.storeNote = storeNote as string | null
   }
   if (Object.keys(out).length === 0) throw bad('Nada que cambiar')
   return out
@@ -71,10 +83,10 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === '/api/games') {
     if (method === 'GET') return json(await listGames(env.DB))
     if (method === 'POST') {
-      const { externalId, status = 'OWNED' } = await readBody(req)
+      const { externalId, status = 'OWNED', stores } = await readBody(req)
       if (!Number.isInteger(externalId) || (externalId as number) <= 0) throw bad('externalId debe ser un entero positivo')
       if (!isStatus(status)) throw bad(`status debe ser uno de: ${STATUSES.join(', ')}`)
-      return json(await addGame(env, externalId as number, status), 201)
+      return json(await addGame(env, externalId as number, status, stores === undefined ? undefined : parseStores(stores)), 201)
     }
   }
   if ((m = path.match(/^\/api\/games\/([^/]+)$/))) {

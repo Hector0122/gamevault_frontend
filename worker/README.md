@@ -19,8 +19,8 @@ pnpm dev             # http://localhost:8787 (PWA) y /api/...
 | `GET /api/search?q=&offset=` | búsqueda en IGDB (igual que antes) |
 | `GET /api/igdb/:externalId` | detalle de un juego de IGDB |
 | `GET /api/games` | toda la biblioteca (UserGame con `game`), la más reciente primero |
-| `POST /api/games` `{ externalId, status? }` | agrega desde IGDB (o cambia el estado si ya estaba) |
-| `PATCH /api/games/:gameId` `{ status?, hoursPlayed?, rating?, notes?, priority? }` | cambia solo esos campos |
+| `POST /api/games` `{ externalId, status?, stores? }` | agrega desde IGDB (o cambia el estado, y las tiendas si llegan, si ya estaba) |
+| `PATCH /api/games/:gameId` `{ status?, hoursPlayed?, rating?, notes?, priority?, stores?, storeNote? }` | cambia solo esos campos. `stores`: lista de `STEAM`, `EPIC`, `GOG`, `PLAYSTATION`, `NINTENDO`, `XBOX`, `AMAZON`, `UBISOFT`, `EA`, `BATTLENET`, `ITCH`, `OTHER` |
 | `DELETE /api/games/:gameId` | quita de la biblioteca |
 | `GET /api/deals/wishlist` | mejor precio de cada juego deseado (ITAD); `incomplete: true` = vuelve a pedir |
 | `GET /api/deals[?refresh]` | 12 recomendaciones de Groq con portada y precio, guardadas 24 h |
