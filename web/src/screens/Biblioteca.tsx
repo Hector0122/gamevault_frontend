@@ -2,7 +2,7 @@ import { mdiFileExportOutline, mdiRefresh } from '@mdi/js'
 import { useMemo, useState } from 'react'
 import { Cover, DeleteButton, Spinner, Stars, StatusSelect } from '../components'
 import { Icon } from '../Icon'
-import { facets, filterAndSort, PRIORITIES, STATUSES, toCsv, type Filters, type SortKey } from '../lib'
+import { enVariasTiendas, facets, filterAndSort, PRIORITIES, STATUSES, storeLabel, storesOf, toCsv, type Filters, type SortKey, type StoreFilter } from '../lib'
 import { enlace } from '../router'
 import { refresh, removeGame, updateGame, useLibrary } from '../store'
 import { Toast } from '../toast'
@@ -16,7 +16,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ]
 
 // Los filtros sobreviven a ir al detalle y volver.
-let savedFilters: Filters = { search: '', status: null, platform: null, genre: null, sort: 'recent' }
+let savedFilters: Filters = { search: '', status: null, platform: null, genre: null, store: null, sort: 'recent' }
 
 const fail = (text1: string) => () => Toast.show({ type: 'error', text1 })
 
@@ -33,7 +33,7 @@ export function Biblioteca() {
   const [f, setF] = useState(savedFilters)
   const set = (patch: Partial<Filters>) => setF((prev) => (savedFilters = { ...prev, ...patch }))
   const shown = useMemo(() => filterAndSort(lib.games, f), [lib.games, f])
-  const { platforms, genres } = useMemo(() => facets(lib.games), [lib.games])
+  const { platforms, genres, stores } = useMemo(() => facets(lib.games), [lib.games])
 
   if (!lib.loaded) return <Spinner label="Cargando biblioteca…" />
 
@@ -94,6 +94,16 @@ export function Biblioteca() {
                   <option key={g}>{g}</option>
                 ))}
               </select>
+              <select className="entrada" value={f.store ?? ''} onChange={(e) => set({ store: (e.target.value || null) as StoreFilter | null })} aria-label="Tienda">
+                <option value="">Tienda</option>
+                {stores.map((s) => (
+                  <option key={s} value={s}>
+                    {storeLabel(s)}
+                  </option>
+                ))}
+                <option value="MANY">En varias tiendas</option>
+                <option value="NONE">Sin tienda</option>
+              </select>
               <select className="entrada" value={f.sort} onChange={(e) => set({ sort: e.target.value as SortKey })} aria-label="Ordenar">
                 {SORTS.map((s) => (
                   <option key={s.key} value={s.key}>
@@ -125,6 +135,7 @@ function GameRow({ ug }: { ug: UserGame }) {
   const save = (patch: GamePatch, msg: string) => updateGame(ug.gameId, patch).catch(fail(msg))
   const link = enlace({ p: 'juego', id: ug.game.externalId })
   const plats = ug.game.platforms
+  const tiendas = storesOf(ug)
 
   function commit() {
     if (editing === 'hours') {
@@ -153,6 +164,16 @@ function GameRow({ ug }: { ug: UserGame }) {
               </span>
             ))}
             {plats.length > 2 && <span className="mas">+{plats.length - 2}</span>}
+          </div>
+        )}
+        {tiendas.length > 0 && (
+          <div className="plataformas" aria-label={`Tiendas de ${ug.game.title}`}>
+            {tiendas.map((s) => (
+              <span key={s} className="etiqueta tienda">
+                {storeLabel(s)}
+              </span>
+            ))}
+            {enVariasTiendas(ug) && <span className="etiqueta repetido">Repetido</span>}
           </div>
         )}
         <div className="controles">

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
 import { Cover, Spinner } from '../components'
 import { Icon } from '../Icon'
-import { coverBig, STATUSES, statusLabel } from '../lib'
+import { coverBig, STATUSES, statusLabel, tengoEn } from '../lib'
 import { enlace, navigate } from '../router'
 import { addGame, useLibrary } from '../store'
 import { Toast } from '../toast'
@@ -16,7 +16,8 @@ export const fromSearchCache = (id: number) => cache.results.find((r) => r.id ==
 
 export function Buscar({ q = '' }: { q?: string }) {
   const lib = useLibrary()
-  const owned = useMemo(() => new Set(lib.games.map((g) => g.game.externalId)), [lib.games])
+  // externalId → texto con sus tiendas, para ver de un vistazo dónde ya lo tienes.
+  const owned = useMemo(() => new Map(lib.games.map((g) => [g.game.externalId, tengoEn(g)])), [lib.games])
   const [text, setText] = useState(q)
   const [state, setState] = useState(cache.q === q ? cache : { q, results: [], more: false })
   const [loading, setLoading] = useState<'nuevo' | 'mas' | null>(null)
@@ -98,7 +99,7 @@ export function Buscar({ q = '' }: { q?: string }) {
                 {r.first_release_date && <span className="carta-anio">{new Date(r.first_release_date * 1000).getUTCFullYear()}</span>}
               </a>
               {owned.has(r.id) ? (
-                <span className="carta-tengo" aria-label="En tu biblioteca" title="En tu biblioteca">
+                <span className="carta-tengo" aria-label={owned.get(r.id)} title={owned.get(r.id)}>
                   <Icon path={mdiCheck} size={18} />
                 </span>
               ) : (

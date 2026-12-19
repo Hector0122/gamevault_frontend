@@ -76,6 +76,9 @@ select.chip { appearance: none; padding-right: var(--space-sm); }
 .prioridad-MEDIUM { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .etiqueta { padding: 2px var(--space-xs); border-radius: var(--radius-xs); background: var(--surfaceAlt); color: var(--textSecondary); font-size: .72rem; }
 .etiqueta.acento { background: var(--accentSoft); color: var(--accent); }
+.etiqueta.tienda { background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info); }
+.etiqueta.repetido { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.repetido { color: var(--danger); font-size: .85rem; }
 .mas { color: var(--textTertiary); font-size: .75rem; }
 .estrellas { display: inline-flex; color: var(--border); font-size: 1.25rem; line-height: 1; }
 .estrellas button { padding: 2px 3px; border: 0; background: none; color: inherit; cursor: pointer; font-size: inherit; min-width: 28px; min-height: 28px; }
@@ -118,7 +121,7 @@ a.juego-titulo:hover { text-decoration: underline; }
   .juego { grid-template-columns: 56px 1fr; gap: 10px; padding: 10px; } /* fuera de escala: con 12px los chips saltan de línea a 390px */
   .juego-portada .portada { width: 56px; }
   .juego .chip { min-height: 30px; padding: 0 10px; font-size: .75rem; }
-  .selects { grid-template-columns: 1fr 1fr 1fr; }
+  .selects { grid-template-columns: 1fr 1fr; } /* plataforma, género, tienda y orden: 2 por fila */
   .selects .entrada { padding: var(--space-xs); font-size: .8rem; }
 }
 

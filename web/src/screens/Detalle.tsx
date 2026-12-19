@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { Cover, Spinner, Stars } from '../components'
 import { Icon } from '../Icon'
-import { fmtDate, fmtMinutes, igdbToGame, STATUSES, statusLabel } from '../lib'
+import { fmtDate, fmtMinutes, igdbToGame, STATUSES, statusLabel, storeLabel, STORES, storesOf } from '../lib'
 import { back } from '../router'
 import { addGame, updateGame, useLibrary } from '../store'
 import { Toast } from '../toast'
-import type { Game, GameStatus, UserGame } from '../types'
+import type { Game, GameStatus, Store, UserGame } from '../types'
 import { fromSearchCache } from './Buscar'
 
 /** Desde la biblioteca (editable) o desde la búsqueda (agregar). */
@@ -45,6 +45,10 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
   const [rating, setRating] = useState(userGame?.rating ?? 0)
   const [hours, setHours] = useState(userGame?.hoursPlayed == null ? '' : String(userGame.hoursPlayed))
   const [notes, setNotes] = useState(userGame?.notes ?? '')
+  const [stores, setStores] = useState<Store[]>(userGame ? storesOf(userGame) : [])
+  const [storeNote, setStoreNote] = useState(userGame?.storeNote ?? '')
+  // En el orden fijo de STORES, como lo guarda el Worker.
+  const toggleStore = (s: Store) => setStores((prev) => STORES.map((x) => x.key).filter((k) => (k === s ? !prev.includes(s) : prev.includes(k))))
   const [saving, setSaving] = useState(false)
   const year = game.releaseDate ? new Date(game.releaseDate).getUTCFullYear() : null
   const ttb = [
@@ -63,11 +67,13 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
           status,
           rating: rating || null,
           notes: notes.trim() || null,
+          stores,
+          storeNote: storeNote.trim() || null,
           ...(hours.trim() ? { hoursPlayed: h } : {}),
         })
         Toast.show({ text1: `${game.title} actualizado` })
       } else {
-        await addGame(game.externalId, status)
+        await addGame(game.externalId, status, stores.length ? stores : undefined)
         Toast.show({ text1: `${game.title} agregado como "${statusLabel(status)}"` })
       }
       back()
@@ -161,6 +167,27 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
               ))}
             </div>
           </fieldset>
+          <fieldset className="campo">
+            <legend className="rotulo">¿Dónde lo tienes?</legend>
+            <div className="chips">
+              {STORES.map((s) => (
+                <button key={s.key} type="button" className="chip tienda" aria-pressed={stores.includes(s.key)} onClick={() => toggleStore(s.key)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            {stores.length > 1 && (
+              <p className="repetido" role="status">
+                Lo tienes en {stores.length} tiendas: {stores.map(storeLabel).join(', ')}
+              </p>
+            )}
+          </fieldset>
+          {userGame && (
+            <label className="campo">
+              <span className="rotulo">Nota de tienda</span>
+              <input className="entrada" maxLength={500} placeholder="Ej. GOG: gratis con Prime" value={storeNote} onChange={(e) => setStoreNote(e.target.value)} />
+            </label>
+          )}
           <button type="submit" className="boton primario ancho" disabled={saving}>
             {saving ? 'Guardando…' : userGame ? 'Guardar cambios' : 'Agregar a colección'}
           </button>

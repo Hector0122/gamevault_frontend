@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_SEARCHES } from '../src/deals'
 import { escapeApicalypse } from '../src/igdb'
@@ -115,6 +118,8 @@ describe('biblioteca', () => {
       rating: null,
       notes: null,
       hoursPlayed: null,
+      stores: [],
+      storeNote: null,
       completedAt: null,
       game: {
         externalId: 7346,
@@ -132,7 +137,7 @@ describe('biblioteca', () => {
     expect(r.body.startedAt).toBe(r.body.createdAt)
     expect(r.body.gameId).toBe(r.body.game.id)
     expect(Object.keys(r.body).sort()).toEqual(
-      ['id', 'gameId', 'status', 'priority', 'rating', 'notes', 'hoursPlayed', 'startedAt', 'completedAt', 'createdAt', 'updatedAt', 'game'].sort(),
+      ['id', 'gameId', 'status', 'priority', 'rating', 'notes', 'hoursPlayed', 'stores', 'storeNote', 'startedAt', 'completedAt', 'createdAt', 'updatedAt', 'game'].sort(),
     )
     expect((await h.call('GET', '/games')).body).toEqual([r.body])
   })
@@ -196,6 +201,55 @@ describe('biblioteca', () => {
     seedGame(h.sqlite, { title: 'Viejo', updatedAt: '2025-01-01T00:00:00.000Z' })
     seedGame(h.sqlite, { title: 'Nuevo', updatedAt: '2026-01-01T00:00:00.000Z' })
     expect((await h.call('GET', '/games')).body.map((g: any) => g.game.title)).toEqual(['Nuevo', 'Viejo'])
+  })
+})
+
+describe('tiendas', () => {
+  it('un juego sin tienda trae [] y null', async () => {
+    const h = createHarness()
+    seedGame(h.sqlite)
+    expect((await h.call('GET', '/games')).body[0]).toMatchObject({ stores: [], storeNote: null })
+  })
+
+  it('PATCH guarda varias tiendas (sin repetidas, en orden fijo) y la nota; cambiar el estado las conserva', async () => {
+    const h = createHarness()
+    const id = seedGame(h.sqlite)
+    const r = await h.call('PATCH', `/games/${id}`, { stores: ['GOG', 'STEAM', 'GOG'], storeNote: 'GOG: regalo de Prime' })
+    expect(r.body).toMatchObject({ stores: ['STEAM', 'GOG'], storeNote: 'GOG: regalo de Prime' })
+    expect(h.sqlite.prepare('SELECT stores FROM user_games WHERE game_id = ?').get(id)).toEqual({ stores: '["STEAM","GOG"]' })
+    const playing = (await h.call('PATCH', `/games/${id}`, { status: 'PLAYING' })).body
+    expect(playing).toMatchObject({ stores: ['STEAM', 'GOG'], storeNote: 'GOG: regalo de Prime' })
+    expect((await h.call('GET', '/games')).body).toEqual([playing])
+    const cleared = (await h.call('PATCH', `/games/${id}`, { stores: [], storeNote: null })).body
+    expect(cleared).toMatchObject({ stores: [], storeNote: null })
+  })
+
+  it('PATCH valida las tiendas y la nota', async () => {
+    const h = createHarness()
+    const id = seedGame(h.sqlite)
+    for (const body of [{ stores: 'STEAM' }, { stores: ['STEAM', 'ORIGIN'] }, { stores: [1] }, { stores: null }, { storeNote: 3 }, { storeNote: 'x'.repeat(501) }]) {
+      expect((await h.call('PATCH', `/games/${id}`, body)).status).toBe(400)
+    }
+  })
+
+  it('POST acepta tiendas; si ya estaba las reemplaza solo cuando llegan', async () => {
+    const h = createHarness()
+    igdbFetch()
+    const first = (await h.call('POST', '/games', { externalId: 7346, stores: ['EPIC'] })).body
+    expect(first).toMatchObject({ status: 'OWNED', stores: ['EPIC'] })
+    expect((await h.call('POST', '/games', { externalId: 7346, status: 'PLAYING' })).body).toMatchObject({ status: 'PLAYING', stores: ['EPIC'] })
+    expect((await h.call('POST', '/games', { externalId: 7346, stores: ['STEAM', 'EPIC'] })).body).toMatchObject({ stores: ['STEAM', 'EPIC'] })
+    expect((await h.call('POST', '/games', { externalId: 7346, stores: ['NOPE'] })).status).toBe(400)
+  })
+
+  it('la migración deja sin tienda los juegos que ya estaban', () => {
+    const db = new DatabaseSync(':memory:')
+    const dir = fileURLToPath(new URL('../migrations/', import.meta.url).href)
+    db.exec(readFileSync(dir + '0001_init.sql', 'utf-8'))
+    db.prepare("INSERT INTO games (id, external_id, title, created_at, updated_at) VALUES ('g', 1, 'Scorn', 'x', 'x')").run()
+    db.prepare("INSERT INTO user_games (id, game_id, status, notes, created_at, updated_at) VALUES ('u', 'g', 'OWNED', 'mi nota', 'x', 'x')").run()
+    db.exec(readFileSync(dir + '0002_tiendas.sql', 'utf-8'))
+    expect(db.prepare('SELECT status, notes, stores, store_note FROM user_games').get()).toEqual({ status: 'OWNED', notes: 'mi nota', stores: '[]', store_note: null })
   })
 })
 
