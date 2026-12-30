@@ -11,6 +11,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Buzón de Vital (botón Jugué, juegos terminados): service binding, sin llaves nuevas.
+  "services": [{ "binding": "VITAL", "service": "vital-cloud", "entrypoint": "Buzon" }],
   "d1_databases": [
     // database_id lo da `wrangler d1 create gamevault` (ver README.md). En local (`wrangler dev`) no hace falta.
     { "binding": "DB", "database_name": "gamevault", "database_id": "c67e0fab-ee0d-4650-a31a-631d3751ec66", "migrations_dir": "migrations" }
