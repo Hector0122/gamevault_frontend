@@ -6,6 +6,9 @@ import { getGameById, searchGames } from './igdb'
 import { addGame, listGames, PRIORITIES, removeGame, STATUSES, STORES, updateGame, type GamePatch, type GameStatus, type Store } from './library'
 import { getRecommendations, getWishlistDeals } from './recommendations'
 
+// Service binding para Vital (ver src/vital.ts): sin HTTP, sin llave.
+export { Vital } from './vital'
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
 
