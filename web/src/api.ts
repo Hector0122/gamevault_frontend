@@ -35,3 +35,7 @@ export const removeGame = (gameId: string) => request<{ success: boolean }>(`/ga
 export const getRecommendations = (refresh = false) =>
   request<{ recommendations: DealRecommendation[]; message?: string; generatedAt?: string }>(refresh ? '/deals?refresh' : '/deals')
 export const getWishlistDeals = () => request<{ deals: WishlistDeal[]; incomplete: boolean }>('/deals/wishlist')
+
+/** Botón Jugué: suma el tiempo aquí y lo deja en Vital. `vital` false = Vital lo recibe después. */
+export const jugue = (gameId: string, jugada: { minutos: number; fecha?: string; nota?: string }) =>
+  request<{ juego: UserGame; vital: boolean }>(`/games/${encodeURIComponent(gameId)}/jugue`, send('POST', jugada))

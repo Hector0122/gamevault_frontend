@@ -5,7 +5,7 @@ import { Cover, Spinner, Stars } from '../components'
 import { Icon } from '../Icon'
 import { fmtDate, fmtMinutes, igdbToGame, STATUSES, statusLabel, storeLabel, STORES, storesOf } from '../lib'
 import { back } from '../router'
-import { addGame, updateGame, useLibrary } from '../store'
+import { addGame, jugue, updateGame, useLibrary } from '../store'
 import { Toast } from '../toast'
 import type { Game, GameStatus, Store, UserGame } from '../types'
 import { fromSearchCache } from './Buscar'
@@ -50,6 +50,8 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
   // En el orden fijo de STORES, como lo guarda el Worker.
   const toggleStore = (s: Store) => setStores((prev) => STORES.map((x) => x.key).filter((k) => (k === s ? !prev.includes(s) : prev.includes(k))))
   const [saving, setSaving] = useState(false)
+  const [minutos, setMinutos] = useState('')
+  const [jugando, setJugando] = useState(false)
   const year = game.releaseDate ? new Date(game.releaseDate).getUTCFullYear() : null
   const ttb = [
     ['Rápido', game.timeToBeatHastly],
@@ -81,6 +83,23 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
       Toast.show({ type: 'error', text1: e instanceof Error ? e.message : 'No se pudo guardar' })
     } finally {
       setSaving(false)
+    }
+  }
+
+  /** Jugué: suma el tiempo (las horas de arriba se actualizan) y lo deja en tu día en Vital. */
+  async function registrarJugada(min: number) {
+    if (!userGame || !(min >= 1 && min <= 1440)) return
+    setJugando(true)
+    try {
+      const r = await jugue(userGame.gameId, { minutos: min })
+      setHours(r.juego.hoursPlayed == null ? '' : String(r.juego.hoursPlayed))
+      setStatus(r.juego.status)
+      setMinutos('')
+      Toast.show({ text1: r.vital ? `Sumé ${fmtMinutes(min)} y quedó en Vital` : `Sumé ${fmtMinutes(min)}; Vital lo recibe en cuanto conteste` })
+    } catch (e) {
+      Toast.show({ type: 'error', text1: e instanceof api.NetworkError ? 'Sin señal: Jugué necesita conexión' : e instanceof Error ? e.message : 'No se pudo registrar' })
+    } finally {
+      setJugando(false)
     }
   }
 
@@ -135,6 +154,36 @@ function Ficha({ game, userGame }: { game: Game; userGame?: UserGame }) {
         >
           {userGame && (
             <>
+              <div className="campo">
+                <span className="rotulo">Jugué</span>
+                <div className="chips">
+                  {[30, 60, 90, 120].map((m) => (
+                    <button key={m} type="button" className="chip" disabled={jugando} onClick={() => void registrarJugada(m)}>
+                      {fmtMinutes(m)}
+                    </button>
+                  ))}
+                  <input
+                    className="entrada minutos"
+                    inputMode="numeric"
+                    placeholder="min"
+                    aria-label="Minutos jugados"
+                    value={minutos}
+                    onChange={(e) => setMinutos(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        void registrarJugada(parseInt(minutos, 10))
+                      }
+                    }}
+                  />
+                  {minutos && (
+                    <button type="button" className="chip" disabled={jugando} onClick={() => void registrarJugada(parseInt(minutos, 10))}>
+                      Sumar
+                    </button>
+                  )}
+                </div>
+                <p className="tenue">Se suma a tus horas y queda en tu día en Vital, de hoy.</p>
+              </div>
               <div className="campo">
                 <span className="rotulo">Calificación</span>
                 <Stars rating={rating} onChange={setRating} />

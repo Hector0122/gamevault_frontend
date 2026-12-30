@@ -6,6 +6,10 @@ import { getGameById, searchGames } from './igdb'
 import { addGame, listGames, PRIORITIES, removeGame, STATUSES, STORES, updateGame, type GamePatch, type GameStatus, type Store } from './library'
 import { getRecommendations, getWishlistDeals } from './recommendations'
 
+// Service binding para Vital (ver src/vital.ts): sin HTTP, sin llave.
+export { Vital } from './vital'
+import { avisarTerminado, jugue, reintentarAvisos, validarJugada } from './vital'
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
 
@@ -64,7 +68,7 @@ export function parsePatch(body: Record<string, unknown>): GamePatch {
   return out
 }
 
-async function route(req: Request, env: Env, url: URL): Promise<Response> {
+async function route(req: Request, env: Env, url: URL, ctx?: Pick<ExecutionContext, 'waitUntil'>): Promise<Response> {
   const { pathname: path } = url
   const method = req.method
   let m: RegExpMatchArray | null
@@ -81,7 +85,11 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     return json(game)
   }
   if (path === '/api/games') {
-    if (method === 'GET') return json(await listGames(env.DB))
+    if (method === 'GET') {
+      // Al abrir la biblioteca se reintenta lo que Vital no recibió antes.
+      if (env.VITAL) ctx?.waitUntil(reintentarAvisos(env).catch((e) => console.error('vital: reintento', String(e).slice(0, 100))))
+      return json(await listGames(env.DB))
+    }
     if (method === 'POST') {
       const { externalId, status = 'OWNED', stores } = await readBody(req)
       if (!Number.isInteger(externalId) || (externalId as number) <= 0) throw bad('externalId debe ser un entero positivo')
@@ -91,11 +99,29 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if ((m = path.match(/^\/api\/games\/([^/]+)$/))) {
     const gameId = decodeURIComponent(m[1])
-    if (method === 'PATCH') return json(await updateGame(env.DB, gameId, parsePatch(await readBody(req))))
+    if (method === 'PATCH') {
+      const patch = parsePatch(await readBody(req))
+      const antes = await env.DB.prepare('SELECT ug.status, g.title FROM user_games ug JOIN games g ON g.id = ug.game_id WHERE ug.game_id = ?')
+        .bind(gameId)
+        .first<{ status: GameStatus; title: string }>()
+      const actualizado = await updateGame(env.DB, gameId, patch)
+      // Pasó a Terminado: queda anotado en Vital (las horas escritas a mano no crean registros).
+      if (antes && patch.status === 'COMPLETED' && antes.status !== 'COMPLETED') await avisarTerminado(env, gameId, antes.title)
+      return json(actualizado)
+    }
     if (method === 'DELETE') {
       await removeGame(env.DB, gameId)
       return json({ success: true })
     }
+  }
+  if (method === 'POST' && (m = path.match(/^\/api\/games\/([^/]+)\/jugue$/))) {
+    const jugada = validarJugada(await readBody(req))
+    if (!jugada) throw bad('minutos debe ser un entero entre 1 y 1440; fecha, AAAA-MM-DD; nota, hasta 300 caracteres')
+    const gameId = decodeURIComponent(m[1])
+    const r = await jugue(env, gameId, jugada)
+    if (!r) throw new HttpError(404, 'No encontrado')
+    const juego = (await listGames(env.DB)).find((g) => g.gameId === gameId)
+    return json({ juego, vital: r.vital })
   }
   if (method === 'GET' && path === '/api/deals') return json(await getRecommendations(env, url.searchParams.has('refresh')))
   if (method === 'GET' && path === '/api/deals/wishlist') return json(await getWishlistDeals(env))
@@ -104,13 +130,13 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url)
     // run_worker_first solo manda /api/* aquí; esto cubre `wrangler dev` y cualquier otra ruta.
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     try {
       if (!(await isAuthorized(req, env.SYNC_TOKEN))) throw new HttpError(401, 'Llave incorrecta')
-      return await route(req, env, url)
+      return await route(req, env, url, ctx)
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status)
       console.error(e)
