@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { aplicarSesion, juegosParaVital, quitarSesion, validarSesion, Vital } from '../src/vital'
-import { createFakeD1, seedGame } from './fakes'
+import type { AvisoVital, BuzonVital } from '../src/env'
+import { aplicarSesion, avisarTerminado, idEnVital, juegosParaVital, jugue, quitarSesion, reintentarAvisos, validarSesion, Vital } from '../src/vital'
+import { createFakeD1, createHarness, seedGame } from './fakes'
 
 function setup() {
   const { d1, sqlite } = createFakeD1()
@@ -106,5 +107,102 @@ describe('Vital → GameVault', () => {
     const { d1 } = setup()
     const vital = new Vital({} as never, { DB: d1 } as never)
     await expect(vital.sesion({ ref: '', juegoId: 'g', minutos: 1 })).rejects.toThrow('Sesión inválida')
+  })
+})
+
+
+function conVital() {
+  const h = createHarness()
+  const avisos: AvisoVital[] = []
+  let caido = false
+  const vital: BuzonVital = {
+    async dejar(a) {
+      if (caido) throw new Error('caído')
+      avisos.push(a)
+      return { ok: true, id: await idEnVital(a.app, a.ref), nuevo: true }
+    },
+  }
+  h.env.VITAL = vital
+  const fila = (id: string) => h.sqlite.prepare('SELECT status, hours_played FROM user_games WHERE game_id = ?').get(id) as { status: string; hours_played: number | null }
+  const enEspera = () => h.sqlite.prepare('SELECT ref, intentos FROM vital_avisos_pendientes').all() as { ref: string; intentos: number }[]
+  return { h, avisos, fila, enEspera, caer: (v: boolean) => (caido = v) }
+}
+
+describe('GameVault → Vital', () => {
+  it('el id del registro en Vital se calcula igual que en el buzón de Vital', async () => {
+    // Mismo ejemplo que en vital_frontend/cloud-worker/test/enlaces.test.ts
+    expect(await idEnVital('gamevault', 'jugue-abc')).toBe('gamevault-ded26ddd8a954220359f9d02')
+  })
+
+  it('Jugué: suma la hora aquí, pone Jugando y deja el registro en Vital', async () => {
+    const { h, avisos, fila } = conVital()
+    const id = seedGame(h.sqlite, { title: 'Hades', status: 'OWNED' })
+    const r = await h.call('POST', `/games/${id}/jugue`, { minutos: 60, fecha: '2026-12-29', nota: 'Llegué al Elíseo' })
+    expect(r.status).toBe(200)
+    expect(r.body.vital).toBe(true)
+    expect(r.body.juego).toMatchObject({ status: 'PLAYING', hoursPlayed: 1 })
+    expect(fila(id)).toMatchObject({ status: 'PLAYING', hours_played: 1 })
+    expect(avisos).toEqual([
+      { app: 'gamevault', ref: expect.stringMatching(/^jugue-/), actividad: 'Videojuegos', fecha: '2026-12-29', duracionMin: 60, nota: 'Llegué al Elíseo', juego: { id, titulo: 'Hades' } },
+    ])
+  })
+
+  it('cuando Vital avisa de ese mismo registro, no se suma otra vez; editarlo o borrarlo en Vital corrige', async () => {
+    const { h, avisos, fila } = conVital()
+    const id = seedGame(h.sqlite, { status: 'OWNED' })
+    await h.call('POST', `/games/${id}/jugue`, { minutos: 60 })
+    const enVital = await idEnVital('gamevault', avisos[0].ref) // el id del registro que quedó en Vital
+    const vital = new Vital({} as never, h.env)
+    expect(await vital.sesion({ ref: enVital, juegoId: id, minutos: 60 })).toEqual({ ok: true, cambio: 'igual' })
+    expect(fila(id).hours_played).toBe(1)
+    await vital.sesion({ ref: enVital, juegoId: id, minutos: 90 }) // lo editaste en Vital
+    expect(fila(id).hours_played).toBe(1.5)
+    await vital.quitarSesion(enVital) // lo borraste en Vital
+    expect(fila(id).hours_played).toBe(0)
+  })
+
+  it('si Vital no contesta, las horas se suman igual y el aviso espera hasta abrir la biblioteca', async () => {
+    const { h, avisos, fila, enEspera, caer } = conVital()
+    const id = seedGame(h.sqlite)
+    caer(true)
+    const r = await h.call('POST', `/games/${id}/jugue`, { minutos: 30 })
+    expect(r.body.vital).toBe(false)
+    expect(fila(id).hours_played).toBe(0.5)
+    expect(enEspera()).toHaveLength(1)
+    caer(false)
+    await reintentarAvisos(h.env)
+    expect(enEspera()).toHaveLength(0)
+    expect(avisos).toHaveLength(1)
+    expect(fila(id).hours_played).toBe(0.5) // el reintento no suma
+  })
+
+  it('terminar un juego queda anotado en Vital, sin minutos; las horas a mano no avisan', async () => {
+    const { h, avisos } = conVital()
+    const id = seedGame(h.sqlite, { title: 'Scorn', status: 'PLAYING' })
+    await h.call('PATCH', `/games/${id}`, { hoursPlayed: 7 })
+    expect(avisos).toEqual([])
+    await h.call('PATCH', `/games/${id}`, { status: 'COMPLETED' })
+    expect(avisos).toEqual([{ app: 'gamevault', ref: expect.stringMatching(/^terminado-/), actividad: 'Videojuegos', fecha: expect.any(String), nota: 'Terminé Scorn', juego: { id, titulo: 'Scorn' } }])
+    await h.call('PATCH', `/games/${id}`, { status: 'COMPLETED', rating: 5 }) // ya estaba terminado
+    expect(avisos).toHaveLength(1)
+  })
+
+  it('el mismo juego terminado dos veces el mismo día manda el mismo ref (Vital no lo duplica)', async () => {
+    const { h, avisos } = conVital()
+    const id = seedGame(h.sqlite)
+    const dia = new Date('2026-12-30T06:00:00Z') // 29 de diciembre en Tijuana
+    await avisarTerminado(h.env, id, 'X', dia)
+    await avisarTerminado(h.env, id, 'X', dia)
+    expect(avisos[0].ref).toBe(avisos[1].ref)
+    expect(avisos[0].fecha).toBe('2026-12-29')
+  })
+
+  it('valida Jugué y no deja jugar un juego que no está', async () => {
+    const { h } = conVital()
+    const id = seedGame(h.sqlite)
+    for (const mal of [{}, { minutos: 0 }, { minutos: 2000 }, { minutos: 30, fecha: 'hoy' }]) expect((await h.call('POST', `/games/${id}/jugue`, mal)).status).toBe(400)
+    expect((await h.call('POST', '/games/no-existe/jugue', { minutos: 30 })).status).toBe(404)
+    expect((await h.call('POST', `/games/${id}/jugue`, { minutos: 30 }, null)).status).toBe(401)
+    expect(await jugue(h.env, 'no-existe', { minutos: 5 })).toBeNull()
   })
 })

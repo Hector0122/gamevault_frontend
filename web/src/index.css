@@ -200,3 +200,4 @@ a.oferta:hover { border-color: var(--border); }
 @media (min-width: 900px) { .toasts { bottom: var(--space-xl); } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.entrada.minutos { width: 5.5rem; flex: none; min-height: 34px; }

@@ -1,5 +1,11 @@
-// Conexión con Vital (otro Worker de la misma cuenta). Vital llama por service binding
-// a la clase `Vital` de abajo: no pasa por internet ni necesita la llave SYNC_TOKEN.
+// Conexión con Vital (otro Worker de la misma cuenta), en los dos sentidos y por service
+// binding: no pasa por internet ni necesita la llave SYNC_TOKEN.
+//
+// Vital → GameVault: Vital llama a la clase `Vital` de abajo.
+// GameVault → Vital: el botón Jugué y terminar un juego dejan un registro en el buzón de
+// Vital (binding VITAL). Jugué suma aquí sus minutos como una sesión más, con el mismo id
+// que tendrá el registro en Vital; así, cuando lo edites o lo borres en Vital, la sesión
+// se corrige igual que cualquier otra y nunca se suma dos veces.
 //
 // Cada registro de Vital con un juego es una sesión (ref = id del registro). Vital
 // manda la sesión completa cada vez que el registro se crea o se edita, y la quita
@@ -9,7 +15,7 @@
 //   - una edición sume o reste solo la diferencia (o mueva las horas a otro juego),
 //   - un borrado reste lo que esa sesión había sumado.
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import type { Env } from './env'
+import type { AvisoVital, Env } from './env'
 import type { GameStatus } from './library'
 
 export interface JuegoVital {
@@ -129,4 +135,103 @@ export class Vital extends WorkerEntrypoint<Env> {
   quitarSesion(ref: string): Promise<boolean> {
     return quitarSesion(this.env.DB, ref)
   }
+}
+
+// --- GameVault → Vital ---
+
+const ZONA = 'America/Tijuana'
+
+/** Fecha de hoy en Tijuana (el Worker corre en UTC: de noche ya sería mañana). */
+export function hoyEn(zona = ZONA, ahora = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora)
+}
+
+/**
+ * El id que tendrá en Vital el registro de este aviso: el mismo cálculo que `idDeAviso` del
+ * buzón de Vital (vital_frontend, cloud-worker/src/buzon.ts). Las dos pruebas usan el mismo ejemplo.
+ */
+export async function idEnVital(app: string, ref: string): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${app}\n${ref}`)))
+  return `${app}-${[...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** Le deja el aviso a Vital; si no contesta, espera en D1 y se reintenta después. true si llegó. */
+export async function avisarVital(env: Env, aviso: AvisoVital, ahora = new Date().toISOString()): Promise<boolean> {
+  try {
+    if (!env.VITAL) throw new Error('sin binding VITAL')
+    const r = await env.VITAL.dejar(aviso)
+    // Vital lo rechazó (p. ej. no tiene actividad de videojuegos): reintentar no lo arregla.
+    if (!r.ok) console.error('vital: rechazó el aviso', r.motivo)
+    await env.DB.prepare('DELETE FROM vital_avisos_pendientes WHERE ref = ?').bind(aviso.ref).run()
+    return r.ok
+  } catch (e) {
+    console.error('vital: no contestó', String(e).slice(0, 100))
+    await env.DB.prepare(
+      `INSERT INTO vital_avisos_pendientes (ref, aviso, intentos, actualizado) VALUES (?, ?, 1, ?)
+       ON CONFLICT (ref) DO UPDATE SET intentos = intentos + 1, actualizado = excluded.actualizado`,
+    )
+      .bind(aviso.ref, JSON.stringify(aviso), ahora)
+      .run()
+    return false
+  }
+}
+
+/** Reintenta lo que Vital no recibió (unos pocos a la vez). */
+export async function reintentarAvisos(env: Env, max = 20): Promise<void> {
+  if (!env.VITAL) return
+  const { results } = await env.DB.prepare('SELECT aviso FROM vital_avisos_pendientes ORDER BY actualizado LIMIT ?').bind(max).all<{ aviso: string }>()
+  for (const r of results) if (!(await avisarVital(env, JSON.parse(r.aviso) as AvisoVital))) return // sigue caído
+}
+
+export interface Jugada {
+  minutos: number
+  fecha?: string
+  nota?: string
+}
+
+export function validarJugada(b: Record<string, unknown>): Jugada | null {
+  const minutos = typeof b.minutos === 'number' && Number.isFinite(b.minutos) ? Math.round(b.minutos) : NaN
+  if (!(minutos >= 1 && minutos <= MAX_MINUTOS)) return null
+  if (b.fecha !== undefined && (typeof b.fecha !== 'string' || !FECHA.test(b.fecha))) return null
+  if (b.nota !== undefined && b.nota !== null && (typeof b.nota !== 'string' || b.nota.length > 300)) return null
+  return { minutos, ...(typeof b.fecha === 'string' ? { fecha: b.fecha } : {}), ...(typeof b.nota === 'string' && b.nota.trim() ? { nota: b.nota.trim() } : {}) }
+}
+
+/**
+ * Botón Jugué: suma los minutos aquí (y pone el juego en Jugando) y deja el registro en
+ * Vital. La sesión usa el id que tendrá el registro en Vital, así que cuando Vital avise de
+ * él (al editarlo o borrarlo) se corrige esta misma sesión.
+ */
+export async function jugue(env: Env, gameId: string, j: Jugada, ahora = new Date()): Promise<{ vital: boolean } | null> {
+  const titulo = await env.DB.prepare('SELECT g.title FROM user_games ug JOIN games g ON g.id = ug.game_id WHERE ug.game_id = ?')
+    .bind(gameId)
+    .first<{ title: string }>()
+  if (!titulo) return null
+  const fecha = j.fecha ?? hoyEn(ZONA, ahora)
+  const ref = `jugue-${crypto.randomUUID()}`
+  await aplicarSesion(env.DB, { ref: await idEnVital('gamevault', ref), juegoId: gameId, minutos: j.minutos, fecha }, ahora.toISOString())
+  const vital = await avisarVital(
+    env,
+    {
+      app: 'gamevault',
+      ref,
+      actividad: 'Videojuegos',
+      fecha,
+      duracionMin: j.minutos,
+      ...(j.nota ? { nota: j.nota } : {}),
+      juego: { id: gameId, titulo: titulo.title },
+    },
+    ahora.toISOString(),
+  )
+  return { vital }
+}
+
+/** Terminaste un juego: queda anotado en Vital (sin minutos: no suma horas). Una vez por juego y día. */
+export async function avisarTerminado(env: Env, gameId: string, titulo: string, ahora = new Date()): Promise<boolean> {
+  const fecha = hoyEn(ZONA, ahora)
+  return avisarVital(
+    env,
+    { app: 'gamevault', ref: `terminado-${gameId}-${fecha}`, actividad: 'Videojuegos', fecha, nota: `Terminé ${titulo}`, juego: { id: gameId, titulo } },
+    ahora.toISOString(),
+  )
 }

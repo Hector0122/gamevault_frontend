@@ -120,6 +120,15 @@ export async function updateGame(gameId: string, patch: GamePatch) {
   }
 }
 
+/** Jugué: necesita señal (las horas se suman en el Worker y van a Vital desde ahí). */
+export async function jugue(gameId: string, jugada: { minutos: number; fecha?: string; nota?: string }) {
+  const r = await api.jugue(gameId, jugada)
+  const games = state.games.map((g) => (g.gameId === gameId ? r.juego : g))
+  write(LIB_KEY, games)
+  set({ games, offline: false })
+  return r
+}
+
 export async function addGame(externalId: number, status: GameStatus, stores?: Store[]) {
   const added = await api.addGame(externalId, status, stores)
   const games = [added, ...state.games.filter((g) => g.gameId !== added.gameId)]
